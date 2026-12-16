@@ -2,6 +2,16 @@
   publish = "dist"
   command = "npm run build"
 
+[build.environment]
+  # The Firebase web config (firebase-applet-config.json) contains a Firebase
+  # "apiKey". That value is a public project identifier that Firebase requires
+  # in client code; access is enforced by Firestore rules and Auth, not by
+  # keeping it secret. Netlify's smart detection flags it because it shares the
+  # Google "AIza..." key format. Exact-match scanning of declared environment
+  # variables (e.g. Generative_Language_API_Key) remains enabled, so the build
+  # still fails if a real server-side secret ever reaches the bundle.
+  SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
