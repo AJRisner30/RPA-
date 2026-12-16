@@ -171,6 +171,7 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
   const [coachDaySelection, setCoachDaySelection] = useState<Record<string, number>>({});
   const [confirmDeleteCoachId, setConfirmDeleteCoachId] = useState<string | null>(null);
   const [deletingCoachId, setDeletingCoachId] = useState<string | null>(null);
+  const [showToolsMenu, setShowToolsMenu] = useState<boolean>(false);
 
   // Inline exercise countdown timer (synchronized with wall clock via useRestTimer)
   const {
@@ -1398,250 +1399,79 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
   }
 
   return (
-    <div className="space-y-6">
-      {/* INITIAL QUESTIONNAIRE & PROGRAM RECOMMENDATION BANNER */}
-      {currentAthlete?.questionnaire && (
-        <div className="bg-gradient-to-r from-[#0c182c] via-[#0f1f38] to-[#0c182c] border border-blue-500/40 rounded-2xl p-3 sm:p-3.5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-600/30 border border-blue-500/50 flex items-center justify-center text-blue-400 shrink-0">
-              <Award className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-blue-400 font-bold">
-                  Diagnostic Ability Match:
-                </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-950 text-blue-300 border border-blue-500/30 font-bold">
-                  {currentAthlete.questionnaire.fitnessTier}
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  • {currentAthlete.questionnaire.weeklyDays} Days/Wk
-                </span>
-              </div>
-              <div className="text-xs text-slate-200 mt-0.5">
-                Recommended Track: <span className="font-bold text-white font-athletic uppercase">{currentAthlete.questionnaire.recommendedProgramTitle}</span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenQuestionnaire}
-            className="px-3 py-1.5 rounded-xl border border-blue-500/40 bg-blue-950/80 hover:bg-blue-900 text-blue-300 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0 shadow-sm"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-blue-400" />
-            <span>Retake Assessment</span>
-          </button>
-        </div>
-      )}
-
-      {/* ON-DEMAND SINGLE DAY WORKOUT BANNER */}
-      {onOpenSingleDayWorkout && (
-        <div className="bg-gradient-to-r from-[#0a1526] via-[#0d1e38] to-[#0a1526] border border-sky-500/30 hover:border-sky-500/50 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 shrink-0 shadow">
-              <Zap className="w-5 h-5 fill-sky-400 text-sky-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-black px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40">
-                  On-Demand AI Duty Session
-                </span>
-                <span className="text-xs text-white font-bold font-athletic tracking-wide uppercase">
-                  Need Something Different Today?
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Build a custom workout in seconds based on your available time (15–90m), equipment on hand, and injury constraints.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSingleDayWorkout}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-black uppercase text-xs font-athletic tracking-wider shadow-md shadow-sky-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 self-start sm:self-auto"
-          >
-            <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-            <span>Generate Single Day</span>
-          </button>
-        </div>
-      )}
-
-      {/* GUIDED APP TOUR & FEATURE SHOWCASE BANNER */}
-      {onOpenGuidedTour && (
-        <div className="bg-gradient-to-r from-[#0a1829] via-[#0d223d] to-[#0a1829] border border-emerald-500/30 hover:border-emerald-500/50 rounded-2xl p-3.5 sm:p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0 shadow">
-              <Compass className="w-5 h-5 text-emerald-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-black px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40">
-                  New Officer Guided Walkthrough
-                </span>
-                <span className="text-xs text-white font-bold font-athletic tracking-wide uppercase">
-                  Take the Full Feature Tour
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Explore daily readiness scores, auto-overload progression, Adaptive AI injury/ability program tailoring, and verified academy test simulators.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenGuidedTour}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 text-white font-black uppercase text-xs font-athletic tracking-wider shadow-md shadow-emerald-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 self-start sm:self-auto"
-          >
-            <Compass className="w-3.5 h-3.5 text-amber-300" />
-            <span>Launch Tour</span>
-          </button>
-        </div>
-      )}
-
-      {/* COACH AJ'S LATEST DUTY WORKOUT SPOTLIGHT CARD - VISIBLE TO EVERY ATHLETE */}
-      {latestCoachLog && (
-        <div className="bg-gradient-to-r from-[#0b172a] via-[#0e1d35] to-[#0b172a] border-2 border-amber-500/40 hover:border-amber-500/60 rounded-2xl p-4 shadow-xl relative overflow-hidden transition-all">
-          <div className="absolute top-0 right-0 w-48 h-48 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 relative z-10">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0 shadow-md">
-                <ShieldCheck className="w-5 h-5 text-amber-400" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-black px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-amber-400" />
-                    Coach AJ's Latest Duty Workout
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400 font-bold">
-                    {latestCoachLog.date} • {latestCoachLog.durationMinutes}m • {latestCoachLog.totalVolumeLbs.toLocaleString()} lbs
-                  </span>
-                  <span className="text-slate-600 hidden sm:inline">•</span>
-                  <span className="text-[10px] font-mono text-amber-400/80">
-                    {COACH_AJ_EMAIL}
-                  </span>
-                </div>
-                <h3 className="text-sm sm:text-base font-black text-white font-athletic uppercase tracking-wide mt-0.5">
-                  {latestCoachLog.workoutTitle}
-                </h3>
-                <p className="text-xs text-slate-300 line-clamp-1 mt-0.5">
-                  {latestCoachLog.exercises.map((e) => e.exerciseName).join(' • ')}
-                  {latestCoachLog.notes ? ` — "${latestCoachLog.notes}"` : ''}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 self-start md:self-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  const program: WorkoutProgram = {
-                    id: `coach-latest-${latestCoachLog.id}`,
-                    title: latestCoachLog.workoutTitle.startsWith("Coach AJ's")
-                      ? latestCoachLog.workoutTitle
-                      : `Coach AJ's: ${latestCoachLog.workoutTitle}`,
-                    subtitle: 'Coach AJ Risner Verified Duty Session',
-                    category: 'Hybrid',
-                    frequency: 'Duty Session',
-                    estimatedDurationMinutes: latestCoachLog.durationMinutes || 60,
-                    description: `Direct from Coach AJ Risner's verified duty session (${latestCoachLog.date}). Total volume: ${latestCoachLog.totalVolumeLbs.toLocaleString()} lbs. Notes: ${latestCoachLog.notes || 'Duty protocol followed.'}`,
-                    exercises: latestCoachLog.exercises.map((ex, idx) => {
-                      const isBw = isBodyweightExercise(ex.exerciseName);
-                      const isTimedEx = Boolean(ex.isTimed || isExerciseTimed(ex.exerciseName));
-                      return {
-                        id: `adopted-ex-${idx}-${Date.now()}`,
-                        name: ex.exerciseName,
-                        muscleGroup: ex.muscleGroup,
-                        type: isTimedEx ? 'cardio' : undefined,
-                        defaultSets: Math.max(1, ex.sets.length),
-                        targetReps: isTimedEx
-                          ? ex.sets.map((s) => s.timeFormatted).filter(Boolean).join('/') || '45s'
-                          : ex.sets.map((s) => s.reps).filter(Boolean).join('/') || '8-10',
-                        targetRpe: ex.sets[0]?.rpe || 8.5,
-                        weight_lbs: isBw ? 0 : (ex.sets[0]?.weightLbs ?? 0),
-                        restPeriodSeconds: 90,
-                        notes: `Coach AJ Logged: ${ex.sets
-                          .map((s) =>
-                            s.timeFormatted
-                              ? s.timeFormatted
-                              : !isBw && s.weightLbs > 0
-                              ? `${s.weightLbs} lbs × ${s.reps}`
-                              : `${s.reps} reps`
-                          )
-                          .join(', ')}.`,
-                      };
-                    })
-                  };
-                  onStartWorkout(program);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-black uppercase text-xs tracking-wider shadow-md shadow-amber-950/40 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-              >
-                <Zap className="w-3.5 h-3.5 fill-black" />
-                <span>Run Session</span>
-              </button>
-
-              {onNavigateToLogs && (
-                <button
-                  type="button"
-                  onClick={onNavigateToLogs}
-                  className="px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/60 text-amber-300 font-bold text-xs transition cursor-pointer flex items-center gap-1"
-                >
-                  <span>View All &rarr;</span>
-                </button>
+    <div className="space-y-4">
+      {/* Clean Single-Elevation Training Command Header (replaces 4 stacked promotional banners) */}
+      <div className="bg-[#0d1526] border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          {/* Active Program Title & Quiet Metadata Line */}
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+              <span className="font-mono text-blue-400 font-semibold">
+                {selectedProgram === 'custom_ai' && activeCustomProgram
+                  ? activeCustomProgram.frequency
+                  : currentPhase.weeks}
+              </span>
+              {currentAthlete?.questionnaire && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <span>{currentAthlete.questionnaire.fitnessTier}</span>
+                  {currentAthlete.questionnaire.pftPrimaryWeakness && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <button
+                        type="button"
+                        onClick={onOpenQuestionnaire}
+                        className="text-amber-300/90 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                        title="Update PFT scores or retake Program Matcher"
+                      >
+                        PFT Focus: {currentAthlete.questionnaire.pftPrimaryWeakness}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {readinessScore !== undefined && onOpenAthleteModal && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenAthleteModal}
+                    className="font-mono text-emerald-400 hover:text-emerald-300 tabular-nums cursor-pointer"
+                    title="View Tactical Readiness Breakdown"
+                  >
+                    {readinessScore}% Ready
+                  </button>
+                </>
               )}
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* Sleek, Compact Command Deck: Combines Identity, Status, and 4-Program Selector */}
-      <div className="bg-[#0f172a] border-2 border-blue-500/30 hover:border-blue-400/50 rounded-2xl p-3 sm:p-4 shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Identity & Status */}
-          <div className="flex items-center gap-3">
-            <div className="shrink-0 hidden sm:flex">
-              <PatrolReadyCompanyEmblem size="sm" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-500/40 flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-blue-400" />
-                  Patrol Ready Performance
-                </span>
-                <span className="text-xs text-blue-400 font-bold flex items-center gap-1">
-                  Tactical fitness for the Frontline.
-                </span>
-                <span className="text-slate-600 hidden md:inline">•</span>
-                <span className="text-xs text-slate-400 hidden md:inline font-mono">
-                  Duty Readiness &amp; Combat Chassis
-                </span>
-              </div>
-              <h1 className="text-lg sm:text-xl font-black text-white font-athletic uppercase tracking-wide mt-0.5 flex items-center gap-2 flex-wrap">
-                <span>
-                  {selectedProgram === 'custom_ai' && activeCustomProgram ? (
-                    <>
-                      <span className="text-amber-400">Custom Track:</span> {activeCustomProgram.title}
-                    </>
-                  ) : selectedProgram === 'apex_protocol' ? (
-                    <>Law Enforcement <span className="text-blue-400">52-Week Fitness &amp; Readiness Program</span></>
-                  ) : selectedProgram === 'tactical_hypertrophy' ? (
-                    <>12-Week <span className="text-blue-400">Tactical Bodybuilding Program</span></>
-                  ) : selectedProgram === 'hybrid_protocol' ? (
-                    <>Patrol Ready <span className="text-blue-400">12-Week Hybrid Protocol</span></>
-                  ) : (
-                    <>Universal Law Enforcement <span className="text-amber-400">Physical Agility Test (PAT)</span></>
-                  )}
-                </span>
-                <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
-                  {selectedProgram === 'custom_ai' && activeCustomProgram ? activeCustomProgram.frequency : currentPhase.weeks}
-                </span>
-              </h1>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-black text-white font-athletic uppercase tracking-wide truncate">
+              {selectedProgram === 'custom_ai' && activeCustomProgram ? (
+                <>
+                  <span className="text-amber-400">Custom:</span> {activeCustomProgram.title}
+                </>
+              ) : selectedProgram === 'apex_protocol' ? (
+                <>
+                  Law Enforcement <span className="text-blue-400">52-Week Readiness</span>
+                </>
+              ) : selectedProgram === 'tactical_hypertrophy' ? (
+                <>
+                  12-Week <span className="text-blue-400">Tactical Bodybuilding</span>
+                </>
+              ) : selectedProgram === 'hybrid_protocol' ? (
+                <>
+                  Patrol Ready <span className="text-blue-400">12-Week Hybrid</span>
+                </>
+              ) : (
+                <>
+                  Universal Law Enforcement <span className="text-amber-400">PAT Protocol</span>
+                </>
+              )}
+            </h1>
           </div>
 
-          {/* Quick Action Toggles: AI Generator, Readiness Score, Overload Rules, Coach Directives, and Ability Matcher */}
-          <div className="flex items-center gap-2 flex-wrap">
+          {/* Focused Action Controls (Primary actions + Tidy Tools Dropdown — all features preserved) */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             {onOpenAIGenerator && (
               <button
                 type="button"
@@ -1652,11 +1482,11 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
                       : ((activeCustomProgram?.baseProgramKey as ProgramKey) || 'apex_protocol')
                   )
                 }
-                className="px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 hover:from-blue-500 hover:to-sky-400 text-white border-blue-400 shadow-md shadow-blue-600/30 active:scale-95"
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer bg-blue-600 hover:bg-blue-500 text-white"
                 title="Adapt Coach Risner's master programs for your injuries, equipment, and ability level"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
-                <span>Adapt Program (Injuries &amp; Ability)</span>
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Adapt Program</span>
               </button>
             )}
 
@@ -1664,92 +1494,136 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
               <button
                 type="button"
                 onClick={onOpenSingleDayWorkout}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-black border-amber-300 shadow-md shadow-amber-500/20 active:scale-95"
-                title="Create an on-demand single day workout"
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-700"
+                title="Build an on-demand single-day workout"
               >
-                <Zap className="w-3.5 h-3.5 fill-black text-black" />
-                <span>Single Day Duty Workout</span>
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <span>Single-Day AI</span>
               </button>
             )}
 
-            {onOpenAthleteModal && (
+            {/* Compact Tools Dropdown (PFT Matcher, Auto-Overload, Coach Cues, Readiness, App Tour) */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={onOpenAthleteModal}
-                className="px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border bg-blue-950/90 hover:bg-blue-900 text-blue-300 border-blue-500/50 shadow-sm"
-                title="View Tactical Readiness Score & Daily Recovery Breakdown"
+                onClick={() => setShowToolsMenu((prev) => !prev)}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
+                  showToolsMenu || showOverloadRules || showCoachNotes
+                    ? 'bg-slate-800 border-blue-500/50 text-white'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                }`}
               >
-                <BatteryCharging className="w-3.5 h-3.5 text-blue-400" />
-                <span>{readinessScore !== undefined ? `${readinessScore}% Readiness` : 'Readiness'}</span>
+                <span>Tools</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showToolsMenu ? 'rotate-180' : ''}`}
+                />
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={onOpenQuestionnaire}
-              className="px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border bg-blue-950 hover:bg-blue-900/80 text-blue-300 border-blue-500/50 shadow-sm"
-              title="Open Ability Assessment & Program Matcher"
-            >
-              <Award className="w-3.5 h-3.5 text-blue-400" />
-              <span>Program Matcher</span>
-            </button>
+              {showToolsMenu && (
+                <div className="absolute right-0 mt-2 w-56 rounded-xl bg-slate-950 border border-slate-800 shadow-2xl py-1.5 z-40 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      onOpenQuestionnaire?.();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-900 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Award className="w-3.5 h-3.5 text-amber-400" />
+                    <span>PFT Program Matcher</span>
+                  </button>
 
-            <button
-              type="button"
-              onClick={() => setShowOverloadRules(!showOverloadRules)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border ${
-                showOverloadRules
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/60 shadow-sm'
-                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
-              }`}
-              title="Toggle Auto-Overload Guidelines"
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Auto-Overload</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showOverloadRules ? 'rotate-180' : ''}`} />
-            </button>
+                  {onOpenAthleteModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowToolsMenu(false);
+                        onOpenAthleteModal();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-900 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Readiness Breakdown</span>
+                      </span>
+                      {readinessScore !== undefined && (
+                        <span className="font-mono text-[11px] text-slate-400">{readinessScore}%</span>
+                      )}
+                    </button>
+                  )}
 
-            <button
-              type="button"
-              onClick={() => setShowCoachNotes(!showCoachNotes)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border ${
-                showCoachNotes
-                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/60 shadow-sm'
-                  : 'bg-[#0f172a] hover:bg-[#162238] text-slate-300 border-slate-700'
-              }`}
-              title="Toggle Coach Directives"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-              <span>Coach Cues</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showCoachNotes ? 'rotate-180' : ''}`} />
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      setShowOverloadRules((prev) => !prev);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-900 flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Auto-Overload Rules</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500">{showOverloadRules ? 'Shown' : 'Off'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      setShowCoachNotes((prev) => !prev);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-900 flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Coach Cues &amp; Directives</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500">{showCoachNotes ? 'Shown' : 'Off'}</span>
+                  </button>
+
+                  {onOpenGuidedTour && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowToolsMenu(false);
+                        onOpenGuidedTour();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-900 flex items-center gap-2 cursor-pointer border-t border-slate-800/80 mt-1 pt-2"
+                    >
+                      <Compass className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Guided App Tour</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Program Selector: 4-Program Grid for Coach AJ, or Prescribed Protocol Header for Regular Users */}
         {isMasterExempt ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-800/80">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-3 border-t border-slate-800/80">
             {/* Program 1: Law Enforcement 52-Week Fitness & Readiness Program */}
             <button
               type="button"
               onClick={() => handleProgramSwitch('apex_protocol')}
               className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                 selectedProgram === 'apex_protocol'
-                  ? 'bg-blue-950/70 border-blue-400 shadow-md ring-1 ring-blue-400/40 text-white'
-                  : 'bg-[#0a0f1d] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-950/60 border-blue-400/80 text-white'
+                  : 'bg-[#080e1a] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${selectedProgram === 'apex_protocol' ? 'bg-blue-400 animate-pulse' : 'bg-slate-600'}`} />
-                  <span className="text-xs font-black uppercase tracking-wide truncate font-athletic">52-Wk LEO Readiness</span>
-                </div>
-                <span className="text-[10px] text-slate-400 block font-mono truncate">52-Wk Master • Speed, Strength &amp; Duty</span>
+                <span className="text-xs font-bold truncate block">52-Wk LEO Readiness</span>
+                <span className="text-[10px] text-slate-400 block truncate">Speed, Strength &amp; Duty</span>
               </div>
-              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                selectedProgram === 'apex_protocol' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
-              }`}>
-                52 WKS
+              <span
+                className={`text-[10px] font-mono font-bold shrink-0 ${
+                  selectedProgram === 'apex_protocol' ? 'text-blue-300' : 'text-slate-500'
+                }`}
+              >
+                52w
               </span>
             </button>
 
@@ -1759,21 +1633,20 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
               onClick={() => handleProgramSwitch('tactical_hypertrophy')}
               className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                 selectedProgram === 'tactical_hypertrophy'
-                  ? 'bg-blue-950/70 border-blue-400 shadow-md ring-1 ring-blue-400/40 text-white'
-                  : 'bg-[#0a0f1d] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-950/60 border-blue-400/80 text-white'
+                  : 'bg-[#080e1a] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${selectedProgram === 'tactical_hypertrophy' ? 'bg-blue-400 animate-pulse' : 'bg-slate-600'}`} />
-                  <span className="text-xs font-black uppercase tracking-wide truncate font-athletic">Tactical Bodybuilding</span>
-                </div>
-                <span className="text-[10px] text-slate-400 block font-mono truncate">Starts Sun • 4 Lift + 2 Speed/Cond • Daily DIME</span>
+                <span className="text-xs font-bold truncate block">Tactical Bodybuilding</span>
+                <span className="text-[10px] text-slate-400 block truncate">4 Lift + 2 Speed · Daily DIME</span>
               </div>
-              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                selectedProgram === 'tactical_hypertrophy' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
-              }`}>
-                12 WKS
+              <span
+                className={`text-[10px] font-mono font-bold shrink-0 ${
+                  selectedProgram === 'tactical_hypertrophy' ? 'text-blue-300' : 'text-slate-500'
+                }`}
+              >
+                12w
               </span>
             </button>
 
@@ -1783,21 +1656,20 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
               onClick={() => handleProgramSwitch('hybrid_protocol')}
               className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                 selectedProgram === 'hybrid_protocol'
-                  ? 'bg-blue-950/70 border-blue-400 shadow-md ring-1 ring-blue-400/40 text-white'
-                  : 'bg-[#0a0f1d] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-950/60 border-blue-400/80 text-white'
+                  : 'bg-[#080e1a] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${selectedProgram === 'hybrid_protocol' ? 'bg-blue-400 animate-pulse' : 'bg-slate-600'}`} />
-                  <span className="text-xs font-black uppercase tracking-wide truncate font-athletic">Hybrid Protocol</span>
-                </div>
-                <span className="text-[10px] text-slate-400 block font-mono truncate">12-Wk Master • Strength &amp; Run (AI DB Ready)</span>
+                <span className="text-xs font-bold truncate block">Hybrid Protocol</span>
+                <span className="text-[10px] text-slate-400 block truncate">Strength &amp; 1.5-Mi Run</span>
               </div>
-              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                selectedProgram === 'hybrid_protocol' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
-              }`}>
-                12 WKS
+              <span
+                className={`text-[10px] font-mono font-bold shrink-0 ${
+                  selectedProgram === 'hybrid_protocol' ? 'text-blue-300' : 'text-slate-500'
+                }`}
+              >
+                12w
               </span>
             </button>
 
@@ -1807,21 +1679,20 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
               onClick={() => handleProgramSwitch('universal_pat')}
               className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                 selectedProgram === 'universal_pat'
-                  ? 'bg-amber-950/70 border-amber-400 shadow-md ring-1 ring-amber-400/40 text-white'
-                  : 'bg-[#0a0f1d] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
+                  ? 'bg-amber-950/50 border-amber-400/80 text-white'
+                  : 'bg-[#080e1a] border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200'
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${selectedProgram === 'universal_pat' ? 'bg-amber-400 animate-pulse' : 'bg-slate-600'}`} />
-                  <span className="text-xs font-black uppercase tracking-wide truncate font-athletic">Universal PAT</span>
-                </div>
-                <span className="text-[10px] text-slate-400 block font-mono truncate">8-Wk Cycle • Academy &amp; Agility</span>
+                <span className="text-xs font-bold truncate block">Universal PAT</span>
+                <span className="text-[10px] text-slate-400 block truncate">Academy &amp; 300m Agility</span>
               </div>
-              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                selectedProgram === 'universal_pat' ? 'bg-amber-500 text-black' : 'bg-slate-800 text-slate-400'
-              }`}>
-                8 WKS
+              <span
+                className={`text-[10px] font-mono font-bold shrink-0 ${
+                  selectedProgram === 'universal_pat' ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                8w
               </span>
             </button>
 
@@ -1890,6 +1761,80 @@ export const WorkoutsTab: React.FC<WorkoutsTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Slim Single-Row Coach AJ Latest Duty Session Strip */}
+      {latestCoachLog && (
+        <div className="px-4 py-2.5 rounded-xl bg-[#0b1322] border border-slate-800 hover:border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+              <span className="font-semibold text-amber-300 shrink-0">Coach AJ&apos;s Latest:</span>
+              <span className="font-semibold text-white truncate">{latestCoachLog.workoutTitle}</span>
+              <span className="text-slate-500 font-mono text-[11px] shrink-0">
+                {latestCoachLog.date} · {latestCoachLog.durationMinutes}m · {latestCoachLog.totalVolumeLbs.toLocaleString()} lbs
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => {
+                const program: WorkoutProgram = {
+                  id: `coach-latest-${latestCoachLog.id}`,
+                  title: latestCoachLog.workoutTitle.startsWith("Coach AJ's")
+                    ? latestCoachLog.workoutTitle
+                    : `Coach AJ's: ${latestCoachLog.workoutTitle}`,
+                  subtitle: 'Coach AJ Risner Verified Duty Session',
+                  category: 'Hybrid',
+                  frequency: 'Duty Session',
+                  estimatedDurationMinutes: latestCoachLog.durationMinutes || 60,
+                  description: `Direct from Coach AJ Risner's verified duty session (${latestCoachLog.date}). Total volume: ${latestCoachLog.totalVolumeLbs.toLocaleString()} lbs. Notes: ${latestCoachLog.notes || 'Duty protocol followed.'}`,
+                  exercises: latestCoachLog.exercises.map((ex, idx) => {
+                    const isBw = isBodyweightExercise(ex.exerciseName);
+                    const isTimedEx = Boolean(ex.isTimed || isExerciseTimed(ex.exerciseName));
+                    return {
+                      id: `adopted-ex-${idx}-${Date.now()}`,
+                      name: ex.exerciseName,
+                      muscleGroup: ex.muscleGroup,
+                      type: isTimedEx ? 'cardio' : undefined,
+                      defaultSets: Math.max(1, ex.sets.length),
+                      targetReps: isTimedEx
+                        ? ex.sets.map((s) => s.timeFormatted).filter(Boolean).join('/') || '45s'
+                        : ex.sets.map((s) => s.reps).filter(Boolean).join('/') || '8-10',
+                      targetRpe: ex.sets[0]?.rpe || 8.5,
+                      weight_lbs: isBw ? 0 : (ex.sets[0]?.weightLbs ?? 0),
+                      restPeriodSeconds: 90,
+                      notes: `Coach AJ Logged: ${ex.sets
+                        .map((s) =>
+                          s.timeFormatted
+                            ? s.timeFormatted
+                            : !isBw && s.weightLbs > 0
+                            ? `${s.weightLbs} lbs × ${s.reps}`
+                            : `${s.reps} reps`
+                        )
+                        .join(', ')}.`,
+                    };
+                  }),
+                };
+                onStartWorkout(program);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
+            >
+              <Zap className="w-3 h-3 fill-slate-950" />
+              <span>Run Session</span>
+            </button>
+            {onNavigateToLogs && (
+              <button
+                type="button"
+                onClick={onNavigateToLogs}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer"
+              >
+                Logs
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* COACH CUSTOM PROGRAMS & WORKOUTS LIBRARY */}
       {renderCoachLibrarySection()}

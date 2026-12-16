@@ -11,6 +11,7 @@ import {
   Flame,
   Zap,
   Calendar,
+  X,
 } from 'lucide-react';
 import { AthleteProfile, BodyweightEntry, RecoveryCheckIn, WorkoutSessionLog } from '../types';
 import {
@@ -38,7 +39,7 @@ export const DailyReadinessModal: React.FC<DailyReadinessModalProps> = ({
   userEmail,
   onComplete,
   onClose,
-  allowDismiss = false,
+  allowDismiss = true,
 }) => {
   const todayStr = getLocalTodayDateStr();
   const formattedToday = useMemo(() => {
@@ -86,6 +87,15 @@ export const DailyReadinessModal: React.FC<DailyReadinessModalProps> = ({
       setSavedBanner(false);
     }
   }, [isOpen, athlete]);
+
+  useEffect(() => {
+    if (!isOpen || !allowDismiss || !onClose) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, allowDismiss, onClose]);
 
   // Real-time preview of the athlete's Readiness Score based on current form answers
   const previewReadiness = useMemo(() => {
@@ -195,29 +205,37 @@ export const DailyReadinessModal: React.FC<DailyReadinessModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-lg bg-gradient-to-b from-[#0c1629] via-[#091120] to-[#060b14] border-2 border-blue-500/50 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[94vh] overflow-y-auto">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && allowDismiss && onClose) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
+    >
+      <div className="relative w-full max-w-lg bg-slate-950 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[94vh] overflow-y-auto">
         {/* Top Accent Line */}
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-400 to-emerald-500 rounded-t-3xl" />
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-sky-400 to-emerald-500 rounded-t-2xl" />
 
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800/90 pb-3.5 pt-1">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-600/25 border border-blue-500/50 flex items-center justify-center text-blue-400 shrink-0 shadow-md">
+            <div className="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shrink-0">
               <BatteryCharging className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-blue-950/90 border border-blue-500/40 text-blue-300">
-                  Daily First-Login Check-In
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                <span className="font-semibold text-blue-400 uppercase tracking-wider">
+                  Daily Check-In
                 </span>
-                <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                  <Calendar className="w-3 h-3 text-blue-400" />
+                <span>·</span>
+                <span className="flex items-center gap-1">
+                  <Calendar className="w-3 h-3 text-slate-500" />
                   {formattedToday}
                 </span>
               </div>
-              <h2 className="text-base sm:text-lg font-black text-white font-athletic uppercase tracking-wide mt-0.5">
-                Daily Tactical Readiness Questionnaire
+              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight mt-0.5">
+                Tactical Readiness Check-In
               </h2>
             </div>
           </div>
@@ -226,9 +244,11 @@ export const DailyReadinessModal: React.FC<DailyReadinessModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="text-xs font-mono text-slate-400 hover:text-white px-2.5 py-1 rounded-lg border border-slate-800 hover:border-slate-700 cursor-pointer"
+              aria-label="Exit Readiness Check-In"
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+              title="Exit for now"
             >
-              Close
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -467,19 +487,28 @@ export const DailyReadinessModal: React.FC<DailyReadinessModalProps> = ({
             </div>
           )}
 
-          {/* Submit CTA */}
-          <div className="pt-1">
+          {/* Submit & Skip CTAs */}
+          <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            {allowDismiss && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="sm:w-auto px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition cursor-pointer"
+              >
+                Skip for Now
+              </button>
+            )}
             <button
               type="submit"
-              className="w-full py-3 px-5 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-emerald-500 hover:from-blue-500 hover:to-emerald-400 text-white text-xs sm:text-sm font-black font-athletic uppercase tracking-wider shadow-lg shadow-blue-600/30 transition cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
+              className="flex-1 py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold tracking-wide shadow-lg shadow-blue-900/30 transition cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Log Today&apos;s Readiness &amp; Continue</span>
             </button>
-            <p className="text-[10px] font-mono text-slate-400 text-center mt-2">
-              Mandated once daily at first login • Calibrates your Tactical Readiness Index
-            </p>
           </div>
+          <p className="text-[11px] text-slate-500 text-center">
+            Daily first-login check-in · You can skip now and log anytime from your Readiness profile.
+          </p>
         </form>
       </div>
     </div>

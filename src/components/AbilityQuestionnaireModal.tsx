@@ -14,6 +14,8 @@ import {
   GOAL_OPTIONS, 
   PAT_PREPARATION_OPTIONS,
   calculateProgramRecommendation,
+  formatRunSeconds,
+  parseRunTimeToSeconds,
   RecommendationResult
 } from '../utils/questionnaireEngine';
 import { PatrolReadyCompanyEmblem } from './BrandingLogos';
@@ -49,6 +51,63 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
     existing?.aerobicScore || '10_30_to_13_min'
   );
 
+  // Exact PFT Score Inputs (optional — auto-sync quick tiers & power weakness diagnosis)
+  const [pftPushUpsInput, setPftPushUpsInput] = useState<string>(
+    existing?.pftPushUps !== undefined ? String(existing.pftPushUps) : ''
+  );
+  const [pftPullUpsInput, setPftPullUpsInput] = useState<string>(
+    existing?.pftPullUps !== undefined ? String(existing.pftPullUps) : ''
+  );
+  const [pftSitUpsInput, setPftSitUpsInput] = useState<string>(
+    existing?.pftSitUps !== undefined ? String(existing.pftSitUps) : ''
+  );
+  const [pftRunTimeInput, setPftRunTimeInput] = useState<string>(
+    existing?.pftRunTimeSeconds !== undefined ? formatRunSeconds(existing.pftRunTimeSeconds) : ''
+  );
+  const [pftSprint300mInput, setPftSprint300mInput] = useState<string>(
+    existing?.pftSprint300mSeconds !== undefined ? String(existing.pftSprint300mSeconds) : ''
+  );
+
+  const parseOptionalInt = (raw: string): number | undefined => {
+    const t = raw.trim();
+    if (!t) return undefined;
+    const n = parseInt(t, 10);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  };
+
+  const handlePftPushUpsChange = (val: string) => {
+    setPftPushUpsInput(val);
+    const n = parseOptionalInt(val);
+    if (n !== undefined) {
+      if (n < 15) setPushUpScore('under_15');
+      else if (n <= 30) setPushUpScore('15_to_30');
+      else if (n <= 50) setPushUpScore('30_to_50');
+      else setPushUpScore('over_50');
+    }
+  };
+
+  const handlePftPullUpsChange = (val: string) => {
+    setPftPullUpsInput(val);
+    const n = parseOptionalInt(val);
+    if (n !== undefined) {
+      if (n === 0) setPullUpScore('zero');
+      else if (n <= 5) setPullUpScore('1_to_5');
+      else if (n <= 12) setPullUpScore('6_to_12');
+      else setPullUpScore('over_12');
+    }
+  };
+
+  const handlePftRunTimeChange = (val: string) => {
+    setPftRunTimeInput(val);
+    const secs = parseRunTimeToSeconds(val);
+    if (secs !== undefined) {
+      if (secs <= 630) setAerobicScore('sub_10_30');
+      else if (secs <= 780) setAerobicScore('10_30_to_13_min');
+      else if (secs <= 960) setAerobicScore('13_to_16_min');
+      else setAerobicScore('under_1_mile');
+    }
+  };
+
   // Step 2: Training logistics
   const [equipmentAccess, setEquipmentAccess] = useState<QuestionnaireAnswers['equipmentAccess']>(
     existing?.equipmentAccess || 'full_tactical_gym'
@@ -63,9 +122,9 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
     existing?.injuryConstraints || ''
   );
 
-  // Step 3: Goals
+  // Step 3: Goals (defaults to PFT Weakness Auto-Match)
   const [primaryGoalCategory, setPrimaryGoalCategory] = useState<QuestionnaireAnswers['primaryGoalCategory']>(
-    existing?.primaryGoalCategory || 'tactical_duty_readiness'
+    existing?.primaryGoalCategory || 'auto_fix_pft_weakness'
   );
 
   // Wizard state: 1, 2, 3, 4 (Result)
@@ -73,9 +132,15 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
   const [recommendation, setRecommendation] = useState<RecommendationResult | null>(() => {
     if (existing) {
       return calculateProgramRecommendation({
+        preparingForPat: existing.preparingForPat,
         pushUpScore: existing.pushUpScore,
         pullUpScore: existing.pullUpScore,
         aerobicScore: existing.aerobicScore,
+        pftPushUps: existing.pftPushUps,
+        pftPullUps: existing.pftPullUps,
+        pftSitUps: existing.pftSitUps,
+        pftRunTimeSeconds: existing.pftRunTimeSeconds,
+        pftSprint300mSeconds: existing.pftSprint300mSeconds,
         equipmentAccess: existing.equipmentAccess,
         liftingExperience: existing.liftingExperience,
         weeklyDays: existing.weeklyDays,
@@ -86,17 +151,27 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
     return null;
   });
 
-  const [showOtherPrograms, setShowOtherPrograms] = useState(false);
   const [appliedProgramMsg, setAppliedProgramMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleCalculateRecommendation = () => {
+    const pftPushUps = parseOptionalInt(pftPushUpsInput);
+    const pftPullUps = parseOptionalInt(pftPullUpsInput);
+    const pftSitUps = parseOptionalInt(pftSitUpsInput);
+    const pftRunTimeSeconds = parseRunTimeToSeconds(pftRunTimeInput);
+    const pftSprint300mSeconds = parseOptionalInt(pftSprint300mInput);
+
     const result = calculateProgramRecommendation({
       preparingForPat,
       pushUpScore,
       pullUpScore,
       aerobicScore,
+      pftPushUps,
+      pftPullUps,
+      pftSitUps,
+      pftRunTimeSeconds,
+      pftSprint300mSeconds,
       equipmentAccess,
       liftingExperience,
       weeklyDays,
@@ -110,6 +185,12 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
   const handleApplyProgram = (overrideProgramKey?: ProgramKey) => {
     if (!recommendation) return;
 
+    const pftPushUps = parseOptionalInt(pftPushUpsInput);
+    const pftPullUps = parseOptionalInt(pftPullUpsInput);
+    const pftSitUps = parseOptionalInt(pftSitUpsInput);
+    const pftRunTimeSeconds = parseRunTimeToSeconds(pftRunTimeInput);
+    const pftSprint300mSeconds = parseOptionalInt(pftSprint300mInput);
+
     const chosenKey = overrideProgramKey || recommendation.programKey;
     const finalAnswers: QuestionnaireAnswers = {
       completedAt: new Date().toISOString(),
@@ -117,6 +198,13 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
       pushUpScore,
       pullUpScore,
       aerobicScore,
+      ...(pftPushUps !== undefined ? { pftPushUps } : {}),
+      ...(pftPullUps !== undefined ? { pftPullUps } : {}),
+      ...(pftSitUps !== undefined ? { pftSitUps } : {}),
+      ...(pftRunTimeSeconds !== undefined ? { pftRunTimeSeconds } : {}),
+      ...(pftSprint300mSeconds !== undefined ? { pftSprint300mSeconds } : {}),
+      pftOverallScore: recommendation.pftAnalysis.overallScore,
+      pftPrimaryWeakness: recommendation.pftAnalysis.primaryWeaknessLabel,
       equipmentAccess,
       liftingExperience,
       weeklyDays,
@@ -193,11 +281,83 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
               <div className="border-b border-slate-800/80 pb-3">
                 <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                   <Activity className="w-4 h-4 text-blue-400" />
-                  Step 1: Your Baseline Physical Capacity
+                  Step 1: Enter Your PFT Scores &amp; Baseline Benchmarks
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Be honest with your current numbers. This ensures you start at an overload intensity that builds real durability without early burnout or injury.
+                  Enter your latest PFT numbers (or pick your benchmark range below). We diagnose your weakest PFT pillar and match you to the program built to fix it.
                 </p>
+              </div>
+
+              {/* Exact PFT Score Diagnostic Input Card */}
+              <div className="p-4 rounded-2xl bg-slate-900/70 border border-blue-500/30 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-300">
+                    PFT Component Scores (Optional Exact Entry)
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Auto-diagnoses your weakest link
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">1.5-Mi Run</label>
+                    <input
+                      type="text"
+                      value={pftRunTimeInput}
+                      onChange={(e) => handlePftRunTimeChange(e.target.value)}
+                      placeholder="12:30"
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-xs font-mono text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">Push-Ups</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={150}
+                      value={pftPushUpsInput}
+                      onChange={(e) => handlePftPushUpsChange(e.target.value)}
+                      placeholder="e.g. 32"
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-xs font-mono text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">Pull-Ups</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={pftPullUpsInput}
+                      onChange={(e) => handlePftPullUpsChange(e.target.value)}
+                      placeholder="e.g. 6"
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-xs font-mono text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">Sit-Ups (1m)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={pftSitUpsInput}
+                      onChange={(e) => setPftSitUpsInput(e.target.value)}
+                      placeholder="e.g. 38"
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-xs font-mono text-white tabular-nums"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="text-[11px] text-slate-400 block mb-1">300m Sprint (s)</label>
+                    <input
+                      type="number"
+                      min={35}
+                      max={120}
+                      value={pftSprint300mInput}
+                      onChange={(e) => setPftSprint300mInput(e.target.value)}
+                      placeholder="e.g. 58"
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-xs font-mono text-white tabular-nums"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* HIGH PRIORITY: Physical Agility Test (PAT) Preparation Question */}
@@ -556,13 +716,66 @@ export const AbilityQuestionnaireModal: React.FC<AbilityQuestionnaireModalProps>
                 </div>
 
                 <div className="flex items-center gap-2 sm:self-center">
-                  <span className="text-xs text-slate-300 font-mono">
-                    {weeklyDays} Days/Wk Target
+                  <span className="text-xs text-slate-300 font-mono tabular-nums">
+                    PFT {recommendation.pftAnalysis.overallScore}/100
                   </span>
-                  <span className="text-slate-600">•</span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-xs text-slate-300 font-mono">
+                    {weeklyDays} Days/Wk
+                  </span>
+                  <span className="text-slate-600">·</span>
                   <span className="text-xs text-blue-400 font-mono font-bold">
                     {equipmentAccess === 'bodyweight_dumbbells' ? 'DB & BW' : 'Full Gym'}
                   </span>
+                </div>
+              </div>
+
+              {/* PFT Weakness Diagnostic Card */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#0b1220] border border-slate-800 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 block">
+                      Primary PFT Weakness Identified
+                    </span>
+                    <h4 className="text-base font-bold text-white mt-0.5">
+                      {recommendation.pftAnalysis.primaryWeaknessLabel}
+                    </h4>
+                  </div>
+                  <span className="text-xs font-mono text-slate-400 tabular-nums">
+                    Composite PFT Readiness: <strong className="text-white">{recommendation.pftAnalysis.overallScore}/100</strong>
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {recommendation.pftAnalysis.weaknessDiagnosis}
+                </p>
+
+                <div className="space-y-2.5 pt-1">
+                  {recommendation.pftAnalysis.pillars.map((pillar) => (
+                    <div key={pillar.key} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className={`font-medium ${pillar.isWeakest ? 'text-amber-300' : 'text-slate-300'}`}>
+                          {pillar.label}
+                          {pillar.isWeakest ? ' (Priority Focus)' : ''}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                          {pillar.detail} · <strong className={pillar.isWeakest ? 'text-amber-300' : 'text-white'}>{pillar.score}/100</strong>
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            pillar.isWeakest
+                              ? 'bg-amber-400'
+                              : pillar.score >= 75
+                              ? 'bg-emerald-500'
+                              : 'bg-blue-500'
+                          }`}
+                          style={{ width: `${pillar.score}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

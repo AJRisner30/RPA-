@@ -235,11 +235,19 @@ export interface QuestionnaireAnswers {
   pushUpScore: 'under_15' | '15_to_30' | '30_to_50' | 'over_50';
   pullUpScore: 'zero' | '1_to_5' | '6_to_12' | 'over_12';
   aerobicScore: 'under_1_mile' | '13_to_16_min' | '10_30_to_13_min' | 'sub_10_30';
+  pftPushUps?: number;
+  pftPullUps?: number;
+  pftSitUps?: number;
+  pftRunTimeSeconds?: number;
+  pftSprint300mSeconds?: number;
+  pftOverallScore?: number;
+  pftPrimaryWeakness?: string;
   equipmentAccess: 'bodyweight_dumbbells' | 'full_tactical_gym' | 'basic_station_gym';
   liftingExperience: 'beginner' | 'intermediate' | 'advanced_tactical';
   weeklyDays: 3 | 4 | 5 | 6;
-  primaryGoalCategory: 
-    | 'tactical_duty_readiness' 
+  primaryGoalCategory:
+    | 'auto_fix_pft_weakness'
+    | 'tactical_duty_readiness'
     | 'muscle_armor_hypertrophy' 
     | 'hybrid_strength_running' 
     | 'station_db_minimal' 

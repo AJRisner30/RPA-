@@ -46,6 +46,7 @@ import {
 } from './utils/readinessEngine';
 import { PlanSelectionModal } from './components/PlanSelectionModal';
 import { DailyReadinessModal } from './components/DailyReadinessModal';
+import { CoachChatWidget } from './components/CoachChatWidget';
 import { 
   Award, ShieldCheck, Dumbbell, Heart, Flame, Mail, 
   Instagram, ExternalLink, Zap, Smartphone, Lock, CreditCard, ArrowRight 
@@ -158,9 +159,13 @@ export default function App() {
   // Guided App Tour & Feature Showcase state
   const [isGuidedTourOpen, setIsGuidedTourOpen] = useState<boolean>(false);
 
-  // Daily Readiness Questionnaire state (Once daily at first login of the day for everyone)
+  // Daily Readiness Questionnaire state (Once daily at first login of the day; cleanly dismissible)
   const [isDailyReadinessOpen, setIsDailyReadinessOpen] = useState<boolean>(false);
+  const [hasDismissedDailyReadiness, setHasDismissedDailyReadiness] = useState<boolean>(false);
   const [isAthleteCloudLoaded, setIsAthleteCloudLoaded] = useState<boolean>(false);
+
+  // On-demand AI Coaching Chatbox drawer state
+  const [isCoachChatOpen, setIsCoachChatOpen] = useState<boolean>(false);
 
   const { 
     tier, 
@@ -425,10 +430,11 @@ export default function App() {
     };
   }, [user, isMasterExempt]);
 
-  // Mandatory Once-Daily Readiness Questionnaire at First Login of the Day for Everyone
+  // Daily Readiness Questionnaire at First Login of the Day (dismissible per session)
   useEffect(() => {
     if (loading || !user || !isAthleteCloudLoaded) return;
     if (!hasActiveAccess && !isMasterExempt) return;
+    if (hasDismissedDailyReadiness) return;
 
     const alreadyCompletedToday = hasCompletedDailyReadinessToday(
       currentAthlete,
@@ -448,6 +454,7 @@ export default function App() {
     isAthleteCloudLoaded,
     hasActiveAccess,
     isMasterExempt,
+    hasDismissedDailyReadiness,
     currentAthlete,
   ]);
 
@@ -640,6 +647,8 @@ export default function App() {
         onOpenAndroidAppModal={() => setIsAndroidModalOpen(true)}
         onOpenAIGenerator={() => setIsAIGeneratorOpen(true)}
         onOpenGuidedTour={() => setIsGuidedTourOpen(true)}
+        onOpenCoachChat={() => setIsCoachChatOpen(true)}
+        onOpenDailyReadiness={() => setIsDailyReadinessOpen(true)}
         readinessScore={readiness.overallScore}
         readinessTier={readiness.tier}
         hasOfficerProgram={hasOfficerProgram}
@@ -1192,15 +1201,50 @@ export default function App() {
         onOpenQuestionnaire={() => setIsQuestionnaireOpen(true)}
       />
 
-      {/* Mandatory Once-Daily Tactical Readiness Questionnaire at First Login of the Day */}
+      {/* Once-Daily Tactical Readiness Questionnaire (Cleanly Dismissible) */}
       <DailyReadinessModal
         isOpen={isDailyReadinessOpen}
         athlete={currentAthlete}
         logs={logs}
         userId={user?.uid}
         userEmail={user?.email}
-        onComplete={handleDailyReadinessComplete}
+        allowDismiss={true}
+        onClose={() => {
+          setHasDismissedDailyReadiness(true);
+          setIsDailyReadinessOpen(false);
+        }}
+        onComplete={(updatedAthlete) => {
+          setHasDismissedDailyReadiness(true);
+          handleDailyReadinessComplete(updatedAthlete);
+        }}
       />
+
+      {/* Unobtrusive AI Tactical Coaching Chatbox (Programs, Volume, Intensity, Swaps) */}
+      {(hasActiveAccess || isMasterExempt) && (
+        <CoachChatWidget
+          isOpen={isCoachChatOpen}
+          onOpen={() => setIsCoachChatOpen(true)}
+          onClose={() => setIsCoachChatOpen(false)}
+          context={{
+            athleteName: currentAthlete.name,
+            activeProgram:
+              activeProgramKey === 'custom_ai' && activeCustomAIProgram
+                ? activeCustomAIProgram.title
+                : activeProgramKey === 'apex_protocol'
+                ? 'Law Enforcement 52-Week Fitness & Readiness Program'
+                : activeProgramKey === 'tactical_hypertrophy'
+                ? '12-Week Tactical Bodybuilding Program'
+                : activeProgramKey === 'hybrid_protocol'
+                ? 'Patrol Ready 12-Week Hybrid Protocol'
+                : 'Universal Law Enforcement PAT Protocol',
+            fitnessTier: currentAthlete.questionnaire?.fitnessTier,
+            readinessScore: readiness.overallScore,
+            readinessZone: readiness.tier,
+            pftWeakness: currentAthlete.questionnaire?.pftPrimaryWeakness,
+            equipment: currentAthlete.questionnaire?.equipmentAccess,
+          }}
+        />
+      )}
     </div>
   );
 }

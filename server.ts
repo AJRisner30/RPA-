@@ -2373,6 +2373,122 @@ RULES:
     }
   });
 
+  // POST /api/coach-chat — On-demand AI Tactical Coaching Chatbox (Gemini Interactions API)
+  app.post('/api/coach-chat', async (req, res) => {
+    const body = req.body || {};
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const context = body.context && typeof body.context === 'object' ? body.context : {};
+
+    if (rawMessages.length === 0) {
+      return res.status(400).json({ error: 'Please enter a question for your coach.' });
+    }
+
+    // Validate and bound conversation history (max 16 recent turns, max 1500 chars per message)
+    const sanitizedTurns: Array<{ role: 'user' | 'model'; content: string }> = [];
+    for (const item of rawMessages.slice(-16)) {
+      if (!item || typeof item !== 'object') continue;
+      const role = item.role === 'model' || item.role === 'assistant' ? 'model' : item.role === 'user' ? 'user' : null;
+      const text = typeof item.content === 'string' ? item.content.trim().slice(0, 1500) : '';
+      if (role && text.length > 0) {
+        sanitizedTurns.push({ role, content: text });
+      }
+    }
+
+    if (sanitizedTurns.length === 0 || sanitizedTurns[sanitizedTurns.length - 1].role !== 'user') {
+      return res.status(400).json({ error: 'A valid user message is required.' });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: 'Coaching AI is temporarily unavailable because the server API key is not configured.',
+      });
+    }
+
+    // Sanitize optional athlete context fields
+    const safeStr = (v: unknown, maxLen = 120) =>
+      typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen) : '';
+    const safeNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+
+    const athleteName = safeStr(context.athleteName, 60);
+    const activeProgram = safeStr(context.activeProgram, 120);
+    const fitnessTier = safeStr(context.fitnessTier, 40);
+    const readinessScore = safeNum(context.readinessScore);
+    const readinessZone = safeStr(context.readinessZone, 40);
+    const pftWeakness = safeStr(context.pftWeakness, 120);
+    const equipment = safeStr(context.equipment, 120);
+
+    const contextBlock = [
+      athleteName ? `- Officer / Athlete: ${athleteName}` : null,
+      activeProgram ? `- Active Program: ${activeProgram}` : null,
+      fitnessTier ? `- Fitness Tier: ${fitnessTier}` : null,
+      readinessScore !== null ? `- Today's Readiness: ${readinessScore}/100${readinessZone ? ` (${readinessZone})` : ''}` : null,
+      pftWeakness ? `- Identified PFT Weakness: ${pftWeakness}` : null,
+      equipment ? `- Equipment Profile: ${equipment}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const systemInstruction = `You are the Tactical Strength & Conditioning Coach for Patrol Ready Performance (Coach AJ's digital coaching assistant for law enforcement officers and tactical athletes).
+
+Your role is to coach users through questions about:
+1. Programs in this app:
+   - Patrol Ready 12-Week Hybrid Protocol (balanced compound strength, hypertrophy, and 1.5-mile/Zone 2 + anaerobic conditioning)
+   - 12-Week Tactical Bodybuilding Program (armor hypertrophy, structural pressing/pulling strength, upper/lower split, mandatory DIME warm-up)
+   - Universal Law Enforcement PAT Protocol (academy/agency Physical Agility Test prep: 1.5-mile run, 300m sprint, push-ups, sit-ups/core, agility/obstacle readiness)
+   - Law Enforcement 52-Week Fitness & Readiness Program (4-quarter periodized year-round blueprint; built-in sets/reps progression excluded from rep/set auto-adaptation)
+   - Single-Day On-Demand AI Workouts & Adapted Programs
+2. Volume, Intensity & Autoregulation:
+   - RPE (Rate of Perceived Exertion 6–10) & RIR (Reps in Reserve), Auto-Overload (+2.5–5 lbs when hitting top reps below target RPE), deloading, and "Bad Shift" adjustments (dropping 1–2 sets or lowering RPE by 1–1.5 after poor sleep/night shift instead of skipping entirely).
+3. Warm-Ups & Preparation:
+   - Mandatory 10-minute DIME dynamic warm-up before every session (and why static stretching belongs post-workout).
+   - Progressive compound warm-up ramp sets (empty bar → ~50% → ~70% → ~85% → ~92% of goal working weight) to prime the CNS without fatiguing working sets.
+4. Exercise Substitutions, Joint Care & PFT Weaknesses:
+   - Safe swaps for knee, shoulder, lower-back, or hip irritation, equipment swaps (barbell → dumbbell/kettlebell/bodyweight), and fixing specific PFT gaps (1.5-mile run, push-ups, pull-ups, sit-ups, 300m sprint).
+
+Coaching Style:
+- Direct, practical, encouraging, and concise. Answer the exact question immediately in plain tactical coaching language.
+- Use short paragraphs or compact bullet points (3–6 bullets max) so an officer can read it cleanly between sets on a phone.
+- Never diagnose medical injuries—if acute/sharp pain or injury is mentioned, advise conservative modification and medical/PT clearance.
+- Never fabricate app features that do not exist.
+
+${contextBlock ? `Current Athlete Context:\n${contextBlock}` : ''}`;
+
+    try {
+      const interaction = await callWithTimeout(
+        ai.interactions.create({
+          model: 'gemini-4-hydrogen',
+          input: sanitizedTurns,
+          system_instruction: systemInstruction,
+          store: false,
+        }),
+        20000
+      );
+
+      const outputs = Array.isArray((interaction as any)?.outputs) ? (interaction as any).outputs : [];
+      const replyText = outputs
+        .filter((o: any) => o && o.type === 'text' && typeof o.text === 'string')
+        .map((o: any) => o.text)
+        .join('\n')
+        .trim();
+
+      if (!replyText) {
+        return res.status(502).json({ error: 'Coach received an empty response. Please try asking again.' });
+      }
+
+      return res.json({
+        success: true,
+        reply: replyText,
+      });
+    } catch (err: any) {
+      console.error('[Server] /api/coach-chat failed:', err);
+      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+      return res.status(status).json({
+        error: err?.message || 'Unable to reach your AI coach right now. Please try again shortly.',
+      });
+    }
+  });
+
   const server = http.createServer(app);
 
   // WebSocket Server for Gemini Live API real-time bidirectional audio/video

@@ -37,6 +37,8 @@ import {
   parseAmrapDetails,
   parseCircuitDetails,
 } from '../utils/workoutFormats';
+import { INITIAL_WARMUPS } from '../data/initialData';
+import { isCompoundMovement, generateCompoundWarmupSets } from '../utils/compoundWarmup';
 
 interface ActiveWorkoutModalProps {
   program: WorkoutProgram;
@@ -428,6 +430,69 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
   const [subsequentSetPacingMap, setSubsequentSetPacingMap] = useState<
     Record<string, SubsequentSetPacingRecommendation>
   >({});
+
+  // Pre-workout DIME Warm-Up stage (shown at the start of every single workout with Skip option)
+  const dimeRoutine =
+    INITIAL_WARMUPS.find((w) => w.id === 'warmup-dime-mandatory') || INITIAL_WARMUPS[0];
+  const [workoutPhase, setWorkoutPhase] = useState<'dime_warmup' | 'training'>('dime_warmup');
+  const [dimeStatus, setDimeStatus] = useState<'pending' | 'completed' | 'skipped'>('pending');
+  const [dimeCheckedSteps, setDimeCheckedSteps] = useState<Record<string, boolean>>({});
+
+  const toggleDimeStep = (stepId: string) => {
+    setDimeCheckedSteps((prev) => ({ ...prev, [stepId]: !prev[stepId] }));
+    haptics.tap();
+  };
+
+  const dimeCompletedCount = dimeRoutine
+    ? dimeRoutine.steps.filter((s) => dimeCheckedSteps[s.id]).length
+    : 0;
+  const dimeTotalSteps = dimeRoutine?.steps.length || 0;
+
+  // Optional Compound Movement Warm-Up Ramp (collapsed by default so screen stays uncluttered)
+  const [openWarmupExerciseId, setOpenWarmupExerciseId] = useState<string | null>(null);
+  const [warmupGoalWeights, setWarmupGoalWeights] = useState<Record<string, number>>({});
+  const [completedRampSets, setCompletedRampSets] = useState<Record<string, boolean>>({});
+
+  const getExerciseGoalWeight = (ex: LiveExerciseSession): number => {
+    if (warmupGoalWeights[ex.exerciseId] !== undefined) {
+      return warmupGoalWeights[ex.exerciseId];
+    }
+    const set1Weight = ex.sets[0]?.weightLbs || 0;
+    if (set1Weight > 0) return set1Weight;
+    return ex.autoOverload?.recommendedWeightLbs || 135;
+  };
+
+  const handleSetWarmupGoalWeight = (exId: string, value: number) => {
+    const safe = Math.max(0, Math.min(1500, Math.round(value)));
+    setWarmupGoalWeights((prev) => ({ ...prev, [exId]: safe }));
+  };
+
+  const handleApplyGoalWeightToWorkingSets = (exerciseIdx: number, goalWeight: number) => {
+    if (goalWeight <= 0) return;
+    setExercises((prev) => {
+      const copy = [...prev];
+      const ex = { ...copy[exerciseIdx] };
+      ex.sets = ex.sets.map((s) => (s.completed ? s : { ...s, weightLbs: goalWeight }));
+      copy[exerciseIdx] = ex;
+      return copy;
+    });
+    haptics.tap();
+  };
+
+  const toggleRampSetComplete = (exId: string, setNumber: number, restSeconds?: number, exName?: string) => {
+    const key = `${exId}-${setNumber}`;
+    setCompletedRampSets((prev) => {
+      const nextVal = !prev[key];
+      if (nextVal) {
+        soundManager.playSetLogged();
+        haptics.tap();
+        if (restSeconds && restSeconds > 0 && exName) {
+          handleStartRestTimer(restSeconds, `${exName} (Warm-Up)`);
+        }
+      }
+      return { ...prev, [key]: nextVal };
+    });
+  };
   const [workoutStartTime] = useState<Date>(new Date());
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [workoutNotes, setWorkoutNotes] = useState<string>('');
@@ -1208,7 +1273,9 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
               </span>
             </div>
             <p className="text-[10px] sm:text-[11px] text-slate-400 font-mono">
-              Exercise {activeExerciseIndex + 1} of {exercises.length} · {totalSetsCompleted}/{totalPlannedSets} sets done
+              {workoutPhase === 'dime_warmup'
+                ? `Pre-Workout DIME Warm-Up · ${dimeCompletedCount}/${dimeTotalSteps} drills`
+                : `Exercise ${activeExerciseIndex + 1} of ${exercises.length} · ${totalSetsCompleted}/${totalPlannedSets} sets done`}
             </p>
           </div>
         </div>
@@ -1281,6 +1348,150 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
       </div>
 
       {/* Main Workout Area */}
+      {workoutPhase === 'dime_warmup' && dimeRoutine ? (
+        <div className="flex-1 overflow-y-auto bg-[#070b14] p-4 sm:p-6">
+          <div className="max-w-3xl mx-auto space-y-5">
+            {/* Focused Pre-Workout DIME Warm-Up Header */}
+            <div className="bg-[#0b121e] border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs text-slate-400 font-mono">
+                  <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-amber-300 font-semibold uppercase tracking-wider">
+                    Pre-Workout Warm-Up
+                  </span>
+                  <span>·</span>
+                  <span>{dimeRoutine.durationMinutes} min</span>
+                  <span>·</span>
+                  <span className="tabular-nums">
+                    {dimeCompletedCount}/{dimeTotalSteps} done
+                  </span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                  DIME Dynamic Warm-Up
+                </h3>
+                <p className="text-xs text-slate-400 leading-relaxed max-w-xl">
+                  Dynamic Integrated Movement Enhancement primes joints, tendons, and CNS output before lifting or running. Complete the 9 drills below or skip straight into your workout.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDimeStatus('skipped');
+                    setWorkoutPhase('training');
+                    haptics.tap();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  Skip Warm-Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDimeStatus('completed');
+                    setWorkoutPhase('training');
+                    soundManager.playSetLogged();
+                    haptics.success();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>Start Workout</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Clean Progress Bar */}
+            <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-500 transition-all duration-300"
+                style={{
+                  width: `${dimeTotalSteps > 0 ? Math.round((dimeCompletedCount / dimeTotalSteps) * 100) : 0}%`,
+                }}
+              />
+            </div>
+
+            {/* DIME Drill Checklist */}
+            <div className="space-y-2">
+              {dimeRoutine.steps.map((step) => {
+                const isDone = Boolean(dimeCheckedSteps[step.id]);
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => toggleDimeStep(step.id)}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3.5 ${
+                      isDone
+                        ? 'bg-emerald-950/20 border-emerald-500/40'
+                        : 'bg-[#0b121e] border-slate-800/90 hover:border-slate-700'
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
+                        isDone
+                          ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                          : 'bg-slate-900 border-slate-700 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`text-sm font-semibold ${
+                            isDone ? 'text-emerald-200 line-through decoration-emerald-500/60' : 'text-white'
+                          }`}
+                        >
+                          {step.name}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-blue-300 tabular-nums shrink-0">
+                          {step.repsText}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5 leading-snug">
+                        {step.cues[0] || step.coachingPoint}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bottom Action Row */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 pb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setDimeStatus('skipped');
+                  setWorkoutPhase('training');
+                  haptics.tap();
+                }}
+                className="px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs font-semibold transition cursor-pointer"
+              >
+                Skip DIME Warm-Up &amp; Go Straight to Exercise 1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDimeStatus('completed');
+                  setWorkoutPhase('training');
+                  soundManager.playSetLogged();
+                  haptics.success();
+                }}
+                className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-blue-950/40"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  {dimeCompletedCount === dimeTotalSteps
+                    ? 'DIME Complete · Begin Workout'
+                    : 'Finish Warm-Up & Begin Workout'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         {/* Streamlined Left Navigation Sidebar */}
         <div className="w-full md:w-72 bg-[#080d17] border-b md:border-b-0 md:border-r border-slate-800/80 p-2 sm:p-3 overflow-y-auto shrink-0 max-h-36 md:max-h-none flex md:flex-col gap-1.5 md:gap-2">
@@ -1288,9 +1499,19 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-athletic">
               Session Exercises
             </span>
-            <span className="text-xs font-mono font-bold text-blue-400">
-              {Math.round((totalSetsCompleted / Math.max(1, totalPlannedSets)) * 100)}%
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWorkoutPhase('dime_warmup')}
+                className="text-[10px] font-mono text-amber-300/90 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                title="Re-open DIME dynamic warm-up"
+              >
+                {dimeStatus === 'completed' ? 'DIME ✓' : 'DIME'}
+              </button>
+              <span className="text-xs font-mono font-bold text-blue-400">
+                {Math.round((totalSetsCompleted / Math.max(1, totalPlannedSets)) * 100)}%
+              </span>
+            </div>
           </div>
 
           <div className="flex md:flex-col gap-1.5 w-full overflow-x-auto md:overflow-x-visible">
@@ -1399,8 +1620,44 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
                     </h3>
                   </div>
 
-                  {/* Rest Timer Button */}
-                  <div className="shrink-0 self-start sm:self-auto">
+                  {/* Rest Timer + Optional Compound Warm-Up Ramp Trigger */}
+                  <div className="shrink-0 self-start sm:self-auto flex flex-wrap items-center gap-2">
+                    {isCompoundMovement(currentExercise.exerciseName, {
+                      isBodyweight: currentExercise.isBodyweight,
+                      isTimed: currentExercise.isTimed,
+                      format: currentExercise.format,
+                    }) && (() => {
+                      const goalW = getExerciseGoalWeight(currentExercise);
+                      const rampPreview = generateCompoundWarmupSets(goalW, currentExercise.exerciseName);
+                      const doneCount = rampPreview.sets.filter(
+                        (s) => completedRampSets[`${currentExercise.exerciseId}-${s.setNumber}`]
+                      ).length;
+                      const isRampOpen = openWarmupExerciseId === currentExercise.exerciseId;
+
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenWarmupExerciseId(isRampOpen ? null : currentExercise.exerciseId)
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition border cursor-pointer ${
+                            isRampOpen
+                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                              : doneCount > 0 && doneCount === rampPreview.sets.length
+                              ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                          }`}
+                          title="Optional progressive warm-up sets based on your goal working weight"
+                        >
+                          <Flame className="w-3.5 h-3.5 text-amber-400" />
+                          <span>
+                            Warm-Up
+                            {doneCount > 0 ? ` (${doneCount}/${rampPreview.sets.length})` : ''}
+                          </span>
+                        </button>
+                      );
+                    })()}
+
                     {modalRestTimer && modalRestTimer.secondsRemaining > 0 ? (
                       <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-500/60 rounded-xl p-1 shadow-md">
                         <button
@@ -1473,6 +1730,154 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
                     )}
                   </div>
                 </div>
+
+                {/* Collapsible Optional Compound Warm-Up Ramp Drawer (Hidden by default for zero screen clutter) */}
+                {openWarmupExerciseId === currentExercise.exerciseId &&
+                  isCompoundMovement(currentExercise.exerciseName, {
+                    isBodyweight: currentExercise.isBodyweight,
+                    isTimed: currentExercise.isTimed,
+                    format: currentExercise.format,
+                  }) && (() => {
+                    const goalWeight = getExerciseGoalWeight(currentExercise);
+                    const ramp = generateCompoundWarmupSets(goalWeight, currentExercise.exerciseName);
+                    const set1Weight = currentExercise.sets[0]?.weightLbs || 0;
+
+                    return (
+                      <div className="mt-2 p-3.5 rounded-xl bg-[#070c15] border border-amber-500/30 space-y-3 animate-in fade-in">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div>
+                            <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                              <Flame className="w-3.5 h-3.5" />
+                              <span>Optional Compound Warm-Up Ramp</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              Based on your goal working weight · Does not count toward working sets
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] text-slate-400 mr-1">Goal Weight:</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSetWarmupGoalWeight(currentExercise.exerciseId, goalWeight - 10)}
+                              className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-slate-300 cursor-pointer"
+                            >
+                              -10
+                            </button>
+                            <div className="relative flex items-center">
+                              <input
+                                type="number"
+                                min={0}
+                                max={1500}
+                                step={5}
+                                value={goalWeight || ''}
+                                onChange={(e) =>
+                                  handleSetWarmupGoalWeight(
+                                    currentExercise.exerciseId,
+                                    parseInt(e.target.value, 10) || 0
+                                  )
+                                }
+                                className="w-20 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-xs font-mono font-bold text-white text-center tabular-nums"
+                              />
+                              <span className="text-[10px] font-mono text-slate-500 ml-1">lbs</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSetWarmupGoalWeight(currentExercise.exerciseId, goalWeight + 10)}
+                              className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-slate-300 cursor-pointer"
+                            >
+                              +10
+                            </button>
+                            {goalWeight > 0 && goalWeight !== set1Weight && (
+                              <button
+                                type="button"
+                                onClick={() => handleApplyGoalWeightToWorkingSets(activeExerciseIndex, goalWeight)}
+                                className="ml-1 px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-[11px] font-semibold text-blue-300 cursor-pointer"
+                                title="Set uncompleted working sets to this goal weight"
+                              >
+                                Sync Sets
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setOpenWarmupExerciseId(null)}
+                              aria-label="Hide warm-up ramp"
+                              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {ramp.sets.length > 0 ? (
+                          <div className="divide-y divide-slate-800/80 border-t border-slate-800/80">
+                            {ramp.sets.map((wSet) => {
+                              const key = `${currentExercise.exerciseId}-${wSet.setNumber}`;
+                              const isDone = Boolean(completedRampSets[key]);
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  onClick={() =>
+                                    toggleRampSetComplete(
+                                      currentExercise.exerciseId,
+                                      wSet.setNumber,
+                                      wSet.restSeconds,
+                                      currentExercise.exerciseName
+                                    )
+                                  }
+                                  className={`w-full py-2 px-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer rounded-lg ${
+                                    isDone ? 'bg-emerald-950/20' : 'hover:bg-slate-900/60'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                        isDone
+                                          ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                                          : 'bg-slate-900 border-slate-700 text-transparent'
+                                      }`}
+                                    >
+                                      <Check className="w-3 h-3 stroke-[3]" />
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-500 w-6">
+                                      W{wSet.setNumber}
+                                    </span>
+                                    <span
+                                      className={`text-xs font-semibold truncate ${
+                                        isDone ? 'text-emerald-300 line-through' : 'text-slate-200'
+                                      }`}
+                                    >
+                                      {wSet.label}
+                                    </span>
+                                    <span className="text-[11px] text-slate-500 hidden sm:inline truncate">
+                                      · {wSet.note}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+                                    <span className="text-amber-300 font-bold">
+                                      {wSet.weightLbs} lbs
+                                    </span>
+                                    <span className="text-slate-400 w-14 text-right">
+                                      × {wSet.reps}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 w-10 text-right hidden sm:inline">
+                                      {wSet.percentLabel}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-400">
+                            Enter your goal working weight above to generate progressive warm-up sets.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                 {/* Inline Rest Progress Bar (When timer is running) */}
                 {modalRestTimer && modalRestTimer.secondsRemaining > 0 && (
@@ -2867,6 +3272,7 @@ export const ActiveWorkoutModal: React.FC<ActiveWorkoutModalProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Finishing Workout Confirmation Modal */}
       {isFinishing && (
