@@ -1,12 +1,10 @@
-import { doc, getDoc, setDoc, onSnapshot, Unsubscribe } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
 import { AthleteProfile, SquareConfig, SubscriptionRecord } from '../types';
 import { getCurrentAthlete, updateAthleteProfile } from './athleteAuth';
-import { saveAthleteToFirestore } from './firebaseSync';
 
 // Local storage cache keys
 const STORAGE_SQUARE_CONFIG_KEY = 'prp_square_config_v1';
 const STORAGE_TIER_OVERRIDE_KEY = 'rpa_tier_simulation_override_v1';
+const EVENT_SQUARE_CONFIG_UPDATED = 'prp_square_config_updated';
 
 // Default initial config with Sandbox & Production links
 export const DEFAULT_SQUARE_CONFIG: SquareConfig = {
@@ -54,7 +52,7 @@ export const SQUARE_REQUIREMENTS_CHECKLIST = [
 ];
 
 /**
- * Loads current Square configuration from localStorage or Firestore
+ * Loads current Square configuration from localStorage
  */
 export function getCachedSquareConfig(): SquareConfig {
   try {
@@ -67,52 +65,25 @@ export function getCachedSquareConfig(): SquareConfig {
 }
 
 /**
- * Subscribes to real-time Square configuration changes in Firestore
+ * Subscribes to Square configuration changes stored locally
  */
 export function subscribeToSquareConfig(
   onUpdate: (config: SquareConfig) => void
-): Unsubscribe {
-  const path = 'settings/square_config';
-  try {
-    const configDocRef = doc(db, 'settings', 'square_config');
-    return onSnapshot(
-      configDocRef,
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as Partial<SquareConfig>;
-          const merged: SquareConfig = {
-            environment: data.environment || 'sandbox',
-            standardPlanUrl: data.standardPlanUrl || DEFAULT_SQUARE_CONFIG.standardPlanUrl,
-            proPlanUrl: data.proPlanUrl || DEFAULT_SQUARE_CONFIG.proPlanUrl,
-            applicationId: data.applicationId || DEFAULT_SQUARE_CONFIG.applicationId,
-            locationId: data.locationId || DEFAULT_SQUARE_CONFIG.locationId,
-            updatedAt: data.updatedAt,
-            updatedBy: data.updatedBy,
-          };
-          try {
-            localStorage.setItem(STORAGE_SQUARE_CONFIG_KEY, JSON.stringify(merged));
-          } catch {}
-          onUpdate(merged);
-        } else {
-          onUpdate(getCachedSquareConfig());
-        }
-      },
-      (err) => {
-        // Fallback to cached config if Firestore permission isn't ready
-        onUpdate(getCachedSquareConfig());
-      }
-    );
-  } catch (err) {
+): () => void {
+  const emit = () => {
     onUpdate(getCachedSquareConfig());
-    return () => {};
-  }
+  };
+
+  emit();
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(EVENT_SQUARE_CONFIG_UPDATED, emit);
+  return () => window.removeEventListener(EVENT_SQUARE_CONFIG_UPDATED, emit);
 }
 
 /**
- * Saves updated Square configuration to Firestore and local storage (Coach AJ / Admin)
+ * Saves updated Square configuration to local storage (Coach AJ / Admin)
  */
 export async function saveSquareConfig(config: SquareConfig, adminEmail?: string): Promise<void> {
-  const path = 'settings/square_config';
   const cleanConfig: SquareConfig = {
     environment: config.environment || 'sandbox',
     standardPlanUrl: config.standardPlanUrl.trim() || DEFAULT_SQUARE_CONFIG.standardPlanUrl,
@@ -123,12 +94,9 @@ export async function saveSquareConfig(config: SquareConfig, adminEmail?: string
     updatedBy: adminEmail || 'risnerathletics@gmail.com',
   };
 
-  try {
-    localStorage.setItem(STORAGE_SQUARE_CONFIG_KEY, JSON.stringify(cleanConfig));
-    const configDocRef = doc(db, 'settings', 'square_config');
-    await setDoc(configDocRef, cleanConfig);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  localStorage.setItem(STORAGE_SQUARE_CONFIG_KEY, JSON.stringify(cleanConfig));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(EVENT_SQUARE_CONFIG_UPDATED));
   }
 }
 
@@ -142,7 +110,7 @@ export function buildSquareCheckoutUrl(
 ): string {
   const currentConfig = config || getCachedSquareConfig();
   const baseUrl = tier === 'pro' ? currentConfig.proPlanUrl : currentConfig.standardPlanUrl;
-  
+
   if (typeof window === 'undefined') return baseUrl;
 
   // Build redirect URL back to app with completion query
@@ -156,22 +124,19 @@ export function buildSquareCheckoutUrl(
 
   try {
     const urlObj = new URL(baseUrl);
-    // Add client tracking reference if supported by link
     if (athlete?.id) {
       urlObj.searchParams.set('client_reference_id', athlete.id);
     }
-    // Also include return parameter hint
     urlObj.searchParams.set('redirect_url', returnUrl.toString());
     return urlObj.toString();
   } catch {
-    // If not a valid parseable absolute URL, return baseUrl
     return baseUrl;
   }
 }
 
 /**
  * Immediately unlocks Standard or Pro tier upon Square checkout completion.
- * Updates local cache, auth simulation override, and Firestore athlete document.
+ * Updates local cache and athlete profile.
  */
 export async function activateAthleteSubscription(
   tier: 'standard' | 'pro' | 'enterprise',
@@ -211,7 +176,7 @@ export async function activateAthleteSubscription(
   // 2. Update athlete profile locally
   try {
     const current = getCurrentAthlete();
-    if (current && (current.id === userId || !current.id)) {
+    if (current && (current.id === userId || !current.id || current.id)) {
       const updatedAthlete: AthleteProfile = {
         ...current,
         subscription: subRecord,
@@ -220,26 +185,6 @@ export async function activateAthleteSubscription(
     }
   } catch (err) {
     console.warn('[Square] Local athlete profile update error:', err);
-  }
-
-  // 3. Persist to Firestore /athletes/{userId}
-  try {
-    const current = getCurrentAthlete();
-    const athleteToSave: AthleteProfile = {
-      ...(current || {
-        id: userId,
-        name: 'Patrol Officer',
-        email: '',
-        avatarColor: 'from-blue-600 to-indigo-800',
-        joinedDate: new Date().toISOString().split('T')[0],
-        experienceLevel: 'Intermediate',
-        primaryGoal: 'Tactical Conditioning & Pursuit',
-      }),
-      subscription: subRecord,
-    };
-    await saveAthleteToFirestore(athleteToSave, userId);
-  } catch (err) {
-    console.warn('[Square] Firestore subscription save note:', err);
   }
 
   return subRecord;

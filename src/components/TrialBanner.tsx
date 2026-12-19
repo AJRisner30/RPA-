@@ -161,7 +161,7 @@ export const TrialBanner: React.FC<TrialBannerProps> = ({
                 14-Day Risk-Free Pro Trial Active
               </span>
               <span className="text-slate-400 ml-2 hidden md:inline">
-                All Pro features unlocked (Auto-Overload Engine &amp; Firestore Performance Metrics).
+                All Pro features unlocked (Auto-Overload Engine &amp; Performance Metrics).
               </span>
             </div>
           </div>

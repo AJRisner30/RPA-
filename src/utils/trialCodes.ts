@@ -1,12 +1,11 @@
-import { doc, getDoc, setDoc, collection, onSnapshot, Unsubscribe, updateDoc, increment } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
 import { AthleteProfile, TrialActivationRecord, TrialCodeRecord } from '../types';
 import { getCurrentAthlete, updateAthleteProfile } from './athleteAuth';
-import { saveAthleteToFirestore } from './firebaseSync';
 
-// Local storage key for tier override
+// Local storage keys
 const STORAGE_TIER_OVERRIDE_KEY = 'rpa_tier_simulation_override_v1';
 const STORAGE_ACTIVE_TRIAL_CODE_KEY = 'prp_active_trial_code_v1';
+const STORAGE_CUSTOM_TRIAL_CODES_KEY = 'prp_custom_trial_codes_v1';
+const EVENT_TRIAL_CODES_UPDATED = 'prp_trial_codes_updated';
 
 /**
  * Predefined Tactical Free Trial Activation Codes
@@ -62,6 +61,26 @@ export const DEFAULT_TRIAL_CODES: TrialCodeRecord[] = [
   },
 ];
 
+function getStoredCustomTrialCodes(): TrialCodeRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_CUSTOM_TRIAL_CODES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredCustomTrialCodes(codes: TrialCodeRecord[]): void {
+  try {
+    localStorage.setItem(STORAGE_CUSTOM_TRIAL_CODES_KEY, JSON.stringify(codes));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(EVENT_TRIAL_CODES_UPDATED));
+    }
+  } catch {}
+}
+
 /**
  * Normalizes code string for comparison
  */
@@ -70,7 +89,7 @@ export function normalizeTrialCode(rawCode: string): string {
 }
 
 /**
- * Validates a trial code against default static codes and custom Firestore codes
+ * Validates a trial code against default static codes and saved agency codes
  */
 export async function validateTrialCode(rawCode: string): Promise<{
   valid: boolean;
@@ -92,30 +111,25 @@ export async function validateTrialCode(rawCode: string): Promise<{
     };
   }
 
-  // 2. Check Firestore /trial_codes/{code}
-  try {
-    const docRef = doc(db, 'trial_codes', code);
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      const data = snap.data() as TrialCodeRecord;
-      if (typeof data.maxUses === 'number' && typeof data.currentUses === 'number') {
-        if (data.currentUses >= data.maxUses) {
-          return { valid: false, message: 'This code has reached its maximum redemptions.' };
-        }
+  // 2. Check locally stored custom agency codes
+  const customCodes = getStoredCustomTrialCodes();
+  const customFound = customCodes.find((c) => c.code === code);
+  if (customFound) {
+    if (typeof customFound.maxUses === 'number' && typeof customFound.currentUses === 'number') {
+      if (customFound.currentUses >= customFound.maxUses) {
+        return { valid: false, message: 'This code has reached its maximum redemptions.' };
       }
-      return {
-        valid: true,
-        codeRecord: {
-          code,
-          days: data.days || 14,
-          tier: data.tier || 'pro',
-          description: data.description || `${data.days || 14}-Day Agency Trial`,
-        },
-        message: `Valid agency code! Grants ${data.days || 14} days of ${data.tier || 'pro'} access.`,
-      };
     }
-  } catch (err) {
-    console.warn('[TrialCodes] Remote code check error:', err);
+    return {
+      valid: true,
+      codeRecord: {
+        code,
+        days: customFound.days || 14,
+        tier: customFound.tier || 'pro',
+        description: customFound.description || `${customFound.days || 14}-Day Agency Trial`,
+      },
+      message: `Valid agency code! Grants ${customFound.days || 14} days of ${customFound.tier || 'pro'} access.`,
+    };
   }
 
   return {
@@ -125,11 +139,11 @@ export async function validateTrialCode(rawCode: string): Promise<{
 }
 
 /**
- * Activates a trial code for the user, updating local override and cloud athlete document
+ * Activates a trial code for the user, updating local override and athlete profile
  */
 export async function activateTrialCode(
   rawCode: string,
-  userId: string
+  _userId: string
 ): Promise<{
   success: boolean;
   message: string;
@@ -185,35 +199,15 @@ export async function activateTrialCode(
     console.warn('[TrialCodes] Local athlete update note:', err);
   }
 
-  // 3. Persist to Firestore /athletes/{userId}
-  try {
-    const current = getCurrentAthlete();
-    const athleteToSave: AthleteProfile = {
-      ...(current || {
-        id: userId,
-        name: 'Patrol Officer',
-        email: '',
-        avatarColor: 'from-blue-600 to-indigo-800',
-        joinedDate: new Date().toISOString().split('T')[0],
-        experienceLevel: 'Intermediate',
-        primaryGoal: 'Tactical Conditioning & Pursuit',
-      }),
-      trialActivation: activationRecord,
+  // 3. Increment local redemption counter if custom code
+  const customCodes = getStoredCustomTrialCodes();
+  const idx = customCodes.findIndex((c) => c.code === codeRec.code);
+  if (idx >= 0) {
+    customCodes[idx] = {
+      ...customCodes[idx],
+      currentUses: (customCodes[idx].currentUses || 0) + 1,
     };
-    await saveAthleteToFirestore(athleteToSave, userId);
-
-    // Increment usage on Firestore trial_codes if exists
-    try {
-      const codeDocRef = doc(db, 'trial_codes', codeRec.code);
-      const snap = await getDoc(codeDocRef);
-      if (snap.exists()) {
-        await updateDoc(codeDocRef, {
-          currentUses: increment(1),
-        });
-      }
-    } catch {}
-  } catch (err) {
-    console.warn('[TrialCodes] Cloud sync note:', err);
+    saveStoredCustomTrialCodes(customCodes);
   }
 
   return {
@@ -225,69 +219,43 @@ export async function activateTrialCode(
 }
 
 /**
- * Subscribes to custom agency trial codes stored in Firestore (for Coach AJ)
+ * Subscribes to custom agency trial codes stored locally (for Coach AJ)
  */
 export function subscribeToCustomTrialCodes(
   onCodes: (codes: TrialCodeRecord[]) => void
-): Unsubscribe {
-  const path = 'trial_codes';
-  try {
-    return onSnapshot(
-      collection(db, path),
-      (snapshot) => {
-        const remoteCodes: TrialCodeRecord[] = [];
-        snapshot.forEach((d) => {
-          const data = d.data();
-          remoteCodes.push({
-            code: d.id,
-            days: data.days || 14,
-            tier: data.tier || 'pro',
-            description: data.description || '',
-            createdAt: data.createdAt,
-            createdBy: data.createdBy,
-            maxUses: data.maxUses,
-            currentUses: data.currentUses || 0,
-          });
-        });
+): () => void {
+  const emit = () => {
+    const combinedMap = new Map<string, TrialCodeRecord>();
+    DEFAULT_TRIAL_CODES.forEach((c) => combinedMap.set(c.code, c));
+    getStoredCustomTrialCodes().forEach((c) => combinedMap.set(c.code, c));
+    onCodes(Array.from(combinedMap.values()));
+  };
 
-        // Merge defaults with custom remote codes (no duplicates)
-        const combinedMap = new Map<string, TrialCodeRecord>();
-        DEFAULT_TRIAL_CODES.forEach((c) => combinedMap.set(c.code, c));
-        remoteCodes.forEach((c) => combinedMap.set(c.code, c));
-        onCodes(Array.from(combinedMap.values()));
-      },
-      () => {
-        onCodes(DEFAULT_TRIAL_CODES);
-      }
-    );
-  } catch {
-    onCodes(DEFAULT_TRIAL_CODES);
-    return () => {};
-  }
+  emit();
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(EVENT_TRIAL_CODES_UPDATED, emit);
+  return () => window.removeEventListener(EVENT_TRIAL_CODES_UPDATED, emit);
 }
 
 /**
- * Allows Coach AJ to create or update an agency trial code in Firestore
+ * Allows Coach AJ to create or update an agency trial code locally
  */
 export async function createAgencyTrialCode(
   codeRecord: TrialCodeRecord,
   adminEmail?: string
 ): Promise<void> {
   const code = normalizeTrialCode(codeRecord.code);
-  const path = `trial_codes/${code}`;
-  try {
-    const cleanDoc: TrialCodeRecord = {
-      code,
-      days: Math.max(1, Math.min(365, codeRecord.days || 14)),
-      tier: codeRecord.tier || 'pro',
-      description: (codeRecord.description || `${codeRecord.days} Days Access`).slice(0, 150),
-      createdAt: new Date().toISOString(),
-      createdBy: adminEmail || 'risnerathletics@gmail.com',
-      maxUses: codeRecord.maxUses || 500,
-      currentUses: 0,
-    };
-    await setDoc(doc(db, 'trial_codes', code), cleanDoc);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  const cleanDoc: TrialCodeRecord = {
+    code,
+    days: Math.max(1, Math.min(365, codeRecord.days || 14)),
+    tier: codeRecord.tier || 'pro',
+    description: (codeRecord.description || `${codeRecord.days} Days Access`).slice(0, 150),
+    createdAt: new Date().toISOString(),
+    createdBy: adminEmail || 'risnerathletics@gmail.com',
+    maxUses: codeRecord.maxUses || 500,
+    currentUses: 0,
+  };
+  const existing = getStoredCustomTrialCodes();
+  const next = [cleanDoc, ...existing.filter((c) => c.code !== code)];
+  saveStoredCustomTrialCodes(next);
 }

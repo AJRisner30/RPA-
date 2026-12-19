@@ -379,7 +379,7 @@ export const CoachProgramBuilderModal: React.FC<CoachProgramBuilderModalProps> =
       await onSaveProgram(payload);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to save custom program to Firestore.');
+      setErrorMsg(err?.message || 'Failed to save custom program.');
     } finally {
       setIsSaving(false);
     }

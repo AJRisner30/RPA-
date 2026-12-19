@@ -26,8 +26,8 @@ export const PatrolReadyCompanyEmblem: React.FC<{
 
   return (
     <img
-      src="/patrol-ready-logo.svg"
-      alt="Patrol Ready Performance Logo — Tactical fitness for the Frontline."
+      src="/assets/aistudio/Gemini_Generated_Image_cc4d6aa13841777c_9bb6981d.png"
+      alt="Patrol Ready Performance Logo — Tactical Standard"
       className={`${sizeClasses} ${className} object-contain select-none drop-shadow-md shrink-0`}
       loading="eager"
       decoding="async"

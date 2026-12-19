@@ -12,9 +12,9 @@ import {
   subscribeToOfficerProgram, 
   subscribeToAllOfficerPrograms, 
   subscribeToAllAthletes,
-  saveOfficerProgramToFirestore,
-  deleteOfficerProgramFromFirestore
-} from '../utils/firebaseSync';
+  saveOfficerProgram,
+  deleteOfficerProgram
+} from '../utils/localDataSync';
 import { isCoachSession, resetAthleteTrial } from '../utils/athleteAuth';
 import { 
   subscribeToSquareConfig, 
@@ -300,7 +300,7 @@ export const OfficerPortalTab: React.FC<OfficerPortalTabProps> = ({
         assignedAt: new Date().toISOString(),
       };
 
-      await saveOfficerProgramToFirestore(payload);
+      await saveOfficerProgram(payload);
       setFeedbackMsg({ 
         type: 'success', 
         text: `Program successfully uploaded to Officer ${selectedTargetOfficer.name}'s portal!` 
@@ -309,7 +309,7 @@ export const OfficerPortalTab: React.FC<OfficerPortalTabProps> = ({
       setTimeout(() => setFeedbackMsg(null), 4000);
     } catch (err: any) {
       console.error('Failed to save officer program:', err);
-      setFeedbackMsg({ type: 'error', text: err?.message || 'Failed to upload program to Firestore.' });
+      setFeedbackMsg({ type: 'error', text: err?.message || 'Failed to save officer program.' });
     } finally {
       setSubmitting(false);
     }
@@ -320,7 +320,7 @@ export const OfficerPortalTab: React.FC<OfficerPortalTabProps> = ({
       return;
     }
     try {
-      await deleteOfficerProgramFromFirestore(programId);
+      await deleteOfficerProgram(programId);
       setFeedbackMsg({ type: 'success', text: `Program for Officer ${officerName} deleted.` });
       setTimeout(() => setFeedbackMsg(null), 3000);
     } catch (err: any) {
@@ -500,7 +500,7 @@ export const OfficerPortalTab: React.FC<OfficerPortalTabProps> = ({
               <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
                 {allOfficers.length === 0 ? (
                   <p className="text-xs text-slate-500 py-4 text-center italic">
-                    No registered officer profiles found in Firestore yet.
+                    No registered officer profiles found yet.
                   </p>
                 ) : (
                   allOfficers.map((officer) => {
@@ -926,7 +926,7 @@ export const OfficerPortalTab: React.FC<OfficerPortalTabProps> = ({
                   ) : (
                     <Save className="w-3.5 h-3.5" />
                   )}
-                  <span>{savingSquareConfig ? 'Saving Links...' : 'Save Square Links to Firestore'}</span>
+                  <span>{savingSquareConfig ? 'Saving Links...' : 'Save Square Links'}</span>
                 </button>
               </div>
             </form>

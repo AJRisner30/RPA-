@@ -1,20 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
 import { onIdTokenChanged, User, IdTokenResult } from 'firebase/auth';
-import { auth, db } from '../firebase';
-import { doc, getDoc, onSnapshot, collection, query, where, getDocs, setDoc } from 'firebase/firestore';
-import { 
-  getCurrentAthlete, 
-  updateAthleteProfile, 
-  isMasterExemptAccount, 
-  getAthleteTrialState, 
-  startAthleteFreeTrial,
+import { auth } from '../firebase';
+import {
+  getCurrentAthlete,
+  isMasterExemptAccount,
+  getAthleteTrialState,
   resetAthleteTrial,
   RESETTABLE_TEST_PROFILE_EMAIL,
-  TRIAL_STORAGE_PREFIX
+  TRIAL_STORAGE_PREFIX,
 } from '../utils/athleteAuth';
 import { activateAthleteSubscription } from '../utils/squarePayments';
 import { activateTrialCode } from '../utils/trialCodes';
-import { saveTrialActivationToFirestore } from '../utils/firebaseSync';
 
 export type UserTier = 'standard' | 'pro' | 'enterprise';
 export type UserAccountStatus = 'trialing' | 'active_subscriber' | 'past_due' | 'canceled' | 'unpaid' | 'not_selected';
@@ -108,40 +104,6 @@ export function useUserTier(): UserTierState {
         setTrialEndMs(Date.now() + 365 * 24 * 60 * 60 * 1000);
         setHasSelectedPlan(true);
         setLoading(false);
-
-        // One-time Admin Cloud Sync: Reset test profile risnerathletics@gmail.com in Firestore
-        (async () => {
-          try {
-            const q = query(collection(db, 'athletes'), where('email', '==', RESETTABLE_TEST_PROFILE_EMAIL));
-            const snap = await getDocs(q);
-            for (const docSnap of snap.docs) {
-              const d = docSnap.data();
-              const t = d.trialActivation || d.trialState;
-              if (!t || t.resetVersion !== 2 || (typeof t.trialEndMs === 'number' && t.trialEndMs <= Date.now())) {
-                const startedAtMs = Date.now();
-                const freshTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
-                const freshTrial = {
-                  startedAtMs,
-                  trialEndMs: freshTrialEndMs,
-                  hasSelectedPlan: true,
-                  tier: 'pro' as const,
-                  status: 'trialing' as const,
-                  resetVersion: 2,
-                  resetAt: new Date().toISOString(),
-                  note: 'Admin reset test account for continuous testing',
-                };
-                await setDoc(doc(db, 'athletes', docSnap.id), {
-                  trialActivation: freshTrial,
-                  trialState: freshTrial,
-                  updatedAt: new Date().toISOString(),
-                }, { merge: true });
-              }
-            }
-          } catch (adminSyncErr) {
-            console.warn('[useUserTier] Admin test account sync note:', adminSyncErr);
-          }
-        })();
-
         return tokenResult;
       }
 
@@ -155,149 +117,78 @@ export function useUserTier(): UserTierState {
         effectiveStatusRaw = 'active_subscriber';
       }
 
-      // 3. Persistent 14-day Free Trial Check (Strict Per-User Firestore Cloud Persistence)
+      // 3. Persistent 14-day Free Trial Check (Local Per-User Persistence)
       let resolvedTrialEndMs: number | null = null;
       let planChosen = false;
 
       if (effectiveStatusRaw === 'active_subscriber') {
         planChosen = true;
       } else {
-        // Query Firestore athlete document for cloud-persisted trial
-        let cloudDocData: any = null;
-        let isFetchError = false;
-        try {
-          const athleteDocSnap = await getDoc(doc(db, 'athletes', currentUser.uid));
-          if (athleteDocSnap.exists()) {
-            cloudDocData = athleteDocSnap.data();
-          }
-        } catch (docErr) {
-          isFetchError = true;
-          console.warn('[useUserTier] Firestore athlete fetch note:', docErr);
-        }
-
         const isTestAccount = Boolean(userEmail && userEmail.trim().toLowerCase() === RESETTABLE_TEST_PROFILE_EMAIL);
+        const localTrial = getAthleteTrialState(currentUser.uid || athlete?.id || 'officer', userEmail);
 
-        if (cloudDocData?.subscription && cloudDocData.subscription.status === 'active_subscriber') {
-          effectiveTierRaw = cloudDocData.subscription.tier || 'pro';
-          effectiveStatusRaw = 'active_subscriber';
+        if (isTestAccount && (!localTrial || (localTrial as any).resetVersion !== 2 || (typeof localTrial.trialEndMs === 'number' && localTrial.trialEndMs <= Date.now()))) {
+          // Authorized test profile risnerathletics@gmail.com: reset with fresh 14-day Pro trial
+          const startedAtMs = Date.now();
+          resolvedTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
+          effectiveTierRaw = 'pro';
+          effectiveStatusRaw = 'trialing';
           planChosen = true;
+          const freshResetTrial = {
+            startedAtMs,
+            trialEndMs: resolvedTrialEndMs,
+            hasSelectedPlan: true,
+            tier: 'pro' as const,
+            status: 'trialing' as const,
+            resetVersion: 2,
+            resetAt: new Date().toISOString(),
+            note: 'Admin reset test account for continuous testing',
+          };
+
+          resetAthleteTrial(RESETTABLE_TEST_PROFILE_EMAIL, 14);
+          try {
+            localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(freshResetTrial));
+            localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(freshResetTrial));
+          } catch {}
+        } else if (localTrial && localTrial.hasSelectedPlan && typeof localTrial.trialEndMs === 'number') {
+          resolvedTrialEndMs = localTrial.trialEndMs;
+          effectiveTierRaw = localTrial.tier || 'pro';
+          const isExpired = Date.now() >= resolvedTrialEndMs;
+          effectiveStatusRaw = isExpired ? 'unpaid' : ((localTrial.status as any) === 'unpaid' ? 'unpaid' : 'trialing');
+          planChosen = true;
+        } else if (athlete?.trialActivation && athlete.trialActivation.trialEndMs && (athlete.id !== 'athlete-default' || (athlete.email && athlete.email.toLowerCase() === userEmail.toLowerCase()))) {
+          resolvedTrialEndMs = athlete.trialActivation.trialEndMs;
+          effectiveTierRaw = athlete.trialActivation.tier || 'pro';
+          const isExpired = Date.now() >= resolvedTrialEndMs;
+          effectiveStatusRaw = isExpired ? 'unpaid' : ((athlete.trialActivation.status as any) === 'unpaid' ? 'unpaid' : 'trialing');
+          planChosen = true;
+        } else if (userClaims.trialEnd) {
+          const rawEnd = userClaims.trialEnd as number;
+          resolvedTrialEndMs = rawEnd < 10000000000 ? rawEnd * 1000 : rawEnd;
+          planChosen = true;
+          const isExpired = Date.now() >= resolvedTrialEndMs;
+          effectiveStatusRaw = isExpired ? 'unpaid' : 'trialing';
         } else {
-          const cloudTrial = cloudDocData?.trialActivation || cloudDocData?.trialState;
+          // Brand new user first time logging in: provision 14-day trial once
+          const startedAtMs = Date.now();
+          resolvedTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
+          effectiveTierRaw = 'pro';
+          effectiveStatusRaw = 'trialing';
+          planChosen = true;
+          const freshTrial = {
+            startedAtMs,
+            trialEndMs: resolvedTrialEndMs,
+            hasSelectedPlan: true,
+            tier: 'pro' as const,
+            status: 'trialing' as const,
+          };
 
-          if (isTestAccount && (!cloudTrial || cloudTrial.resetVersion !== 2 || (typeof cloudTrial.trialEndMs === 'number' && cloudTrial.trialEndMs <= Date.now()))) {
-            // Authorized test profile risnerathletics@gmail.com: reset with fresh 14-day Pro trial
-            const startedAtMs = Date.now();
-            resolvedTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
-            effectiveTierRaw = 'pro';
-            effectiveStatusRaw = 'trialing';
-            planChosen = true;
-            const freshResetTrial = {
-              startedAtMs,
-              trialEndMs: resolvedTrialEndMs,
-              hasSelectedPlan: true,
-              tier: 'pro' as const,
-              status: 'trialing' as const,
-              resetVersion: 2,
-              resetAt: new Date().toISOString(),
-              note: 'Admin reset test account for continuous testing',
-            };
-
-            saveTrialActivationToFirestore(currentUser.uid, freshResetTrial).catch(() => {});
-            resetAthleteTrial(RESETTABLE_TEST_PROFILE_EMAIL, 14);
-            try {
-              localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(freshResetTrial));
-              localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(freshResetTrial));
-            } catch {}
-          } else if (cloudTrial && typeof cloudTrial.trialEndMs === 'number') {
-            // Authentic trial record found in cloud Firestore!
-            resolvedTrialEndMs = cloudTrial.trialEndMs;
-            effectiveTierRaw = cloudTrial.tier || 'pro';
-            const isExpired = Date.now() >= resolvedTrialEndMs;
-            effectiveStatusRaw = isExpired ? 'unpaid' : (cloudTrial.status === 'unpaid' ? 'unpaid' : 'trialing');
-            planChosen = true;
-
-            // Mirror to localStorage for this specific user account
-            try {
-              if (userEmail) {
-                localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(cloudTrial));
-              }
-              localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(cloudTrial));
-            } catch {}
-          } else {
-            if (isTestAccount) {
-              const startedAtMs = Date.now();
-              resolvedTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
-              effectiveTierRaw = 'pro';
-              effectiveStatusRaw = 'trialing';
-              planChosen = true;
-              const freshResetTrial = {
-                startedAtMs,
-                trialEndMs: resolvedTrialEndMs,
-                hasSelectedPlan: true,
-                tier: 'pro' as const,
-                status: 'trialing' as const,
-                resetVersion: 2,
-                resetAt: new Date().toISOString(),
-                note: 'Admin reset test account for continuous testing',
-              };
-              saveTrialActivationToFirestore(currentUser.uid, freshResetTrial).catch(() => {});
-              resetAthleteTrial(RESETTABLE_TEST_PROFILE_EMAIL, 14);
-              try {
-                localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(freshResetTrial));
-                localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(freshResetTrial));
-              } catch {}
-            } else {
-              // Fallback: check local storage for existing trial for this user
-              const localTrial = getAthleteTrialState(currentUser.uid || athlete?.id || 'officer', userEmail);
-              if (localTrial && localTrial.hasSelectedPlan && typeof localTrial.trialEndMs === 'number') {
-                resolvedTrialEndMs = localTrial.trialEndMs;
-                effectiveTierRaw = localTrial.tier || 'pro';
-                const isExpired = Date.now() >= resolvedTrialEndMs;
-                effectiveStatusRaw = isExpired ? 'unpaid' : ((localTrial.status as any) === 'unpaid' ? 'unpaid' : 'trialing');
-                planChosen = true;
-
-                // Backfill cloud Firestore so it is permanently remembered in Firestore
-                saveTrialActivationToFirestore(currentUser.uid, localTrial).catch(() => {});
-              } else if (athlete?.trialActivation && athlete.trialActivation.trialEndMs && (athlete.id !== 'athlete-default' || (athlete.email && athlete.email.toLowerCase() === userEmail.toLowerCase()))) {
-                resolvedTrialEndMs = athlete.trialActivation.trialEndMs;
-                effectiveTierRaw = athlete.trialActivation.tier || 'pro';
-                const isExpired = Date.now() >= resolvedTrialEndMs;
-                effectiveStatusRaw = isExpired ? 'unpaid' : ((athlete.trialActivation.status as any) === 'unpaid' ? 'unpaid' : 'trialing');
-                planChosen = true;
-
-                saveTrialActivationToFirestore(currentUser.uid, athlete.trialActivation).catch(() => {});
-              } else if (userClaims.trialEnd) {
-                const rawEnd = userClaims.trialEnd as number;
-                resolvedTrialEndMs = rawEnd < 10000000000 ? rawEnd * 1000 : rawEnd;
-                planChosen = true;
-                const isExpired = Date.now() >= resolvedTrialEndMs;
-                effectiveStatusRaw = isExpired ? 'unpaid' : 'trialing';
-              } else if (!isFetchError) {
-                // Brand new user first time ever logging in: provision authentic 14-day trial once
-                const startedAtMs = Date.now();
-                resolvedTrialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
-                effectiveTierRaw = 'pro';
-                effectiveStatusRaw = 'trialing';
-                planChosen = true;
-                const freshTrial = {
-                  startedAtMs,
-                  trialEndMs: resolvedTrialEndMs,
-                  hasSelectedPlan: true,
-                  tier: 'pro' as const,
-                  status: 'trialing' as const,
-                };
-
-                // Persist permanently to Firestore & localStorage
-                saveTrialActivationToFirestore(currentUser.uid, freshTrial).catch(() => {});
-                try {
-                  if (userEmail) {
-                    localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(freshTrial));
-                  }
-                  localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(freshTrial));
-                } catch {}
-              }
+          try {
+            if (userEmail) {
+              localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${userEmail.toLowerCase()}`, JSON.stringify(freshTrial));
             }
-          }
+            localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${currentUser.uid}`, JSON.stringify(freshTrial));
+          } catch {}
         }
       }
 
@@ -347,25 +238,8 @@ export function useUserTier(): UserTierState {
   }, [simulatedOverride]);
 
   useEffect(() => {
-    let unsubscribeDoc: (() => void) | null = null;
-
     const unsubscribeAuth = onIdTokenChanged(auth, async (currentUser) => {
-      if (unsubscribeDoc) {
-        unsubscribeDoc();
-        unsubscribeDoc = null;
-      }
-
       await evaluateClaims(currentUser, false);
-
-      if (currentUser?.uid && !isMasterExemptAccount(currentUser.email)) {
-        try {
-          unsubscribeDoc = onSnapshot(doc(db, 'athletes', currentUser.uid), () => {
-            evaluateClaims(auth.currentUser, false);
-          }, (err) => {
-            console.warn('[useUserTier] Athlete doc subscription note:', err);
-          });
-        } catch {}
-      }
     });
 
     const handleTrialChanged = () => {
@@ -375,9 +249,6 @@ export function useUserTier(): UserTierState {
 
     return () => {
       unsubscribeAuth();
-      if (unsubscribeDoc) {
-        unsubscribeDoc();
-      }
       window.removeEventListener('trial_state_changed', handleTrialChanged);
     };
   }, [evaluateClaims]);
@@ -401,9 +272,9 @@ export function useUserTier(): UserTierState {
     const userEmail = auth.currentUser?.email || '';
     const uid = auth.currentUser?.uid || getCurrentAthlete()?.id || 'local-officer';
     await activateAthleteSubscription(newTier, uid, providerDetails);
-    setSimulatedOverride({ 
-      tier: newTier, 
-      status: 'active_subscriber', 
+    setSimulatedOverride({
+      tier: newTier,
+      status: 'active_subscriber',
       hasSelectedPlan: true,
       targetEmail: userEmail,
     });
@@ -433,37 +304,22 @@ export function useUserTier(): UserTierState {
     const userEmail = auth.currentUser?.email || athlete?.email || '';
     const athleteId = auth.currentUser?.uid || athlete?.id || 'default-officer';
 
-    // Verify if Firestore already has an authentic trial activation for this user!
     let existingStartedAtMs: number | null = null;
     let existingTrialEndMs: number | null = null;
-    if (auth.currentUser?.uid) {
-      try {
-        const snap = await getDoc(doc(db, 'athletes', auth.currentUser.uid));
-        if (snap.exists()) {
-          const t = snap.data().trialActivation || snap.data().trialState;
-          if (t && typeof t.trialEndMs === 'number') {
-            existingStartedAtMs = t.startedAtMs;
-            existingTrialEndMs = t.trialEndMs;
-          }
-        }
-      } catch {}
-    }
 
-    if (!existingTrialEndMs) {
-      const local = getAthleteTrialState(athleteId, userEmail);
-      if (local && typeof local.trialEndMs === 'number') {
-        existingStartedAtMs = local.startedAtMs;
-        existingTrialEndMs = local.trialEndMs;
-      }
+    const local = getAthleteTrialState(athleteId, userEmail);
+    if (local && typeof local.trialEndMs === 'number') {
+      existingStartedAtMs = local.startedAtMs;
+      existingTrialEndMs = local.trialEndMs;
     }
 
     const startedAtMs = existingStartedAtMs || Date.now();
-    const trialEndMs = existingTrialEndMs || (startedAtMs + days * 24 * 60 * 60 * 1000);
-    const isExpired = Date.now() >= trialEndMs;
+    const trialEndMsVal = existingTrialEndMs || (startedAtMs + days * 24 * 60 * 60 * 1000);
+    const isExpired = Date.now() >= trialEndMsVal;
 
     const trialRecord = {
       startedAtMs,
-      trialEndMs,
+      trialEndMs: trialEndMsVal,
       hasSelectedPlan: true,
       tier: 'pro' as const,
       status: (isExpired ? 'unpaid' : 'trialing') as 'trialing' | 'unpaid',
@@ -477,9 +333,6 @@ export function useUserTier(): UserTierState {
         if (athleteId && athleteId !== 'athlete-default') {
           localStorage.setItem(`${TRIAL_STORAGE_PREFIX}${athleteId}`, JSON.stringify(trialRecord));
         }
-      }
-      if (auth.currentUser?.uid) {
-        await saveTrialActivationToFirestore(auth.currentUser.uid, trialRecord);
       }
       window.dispatchEvent(new CustomEvent('trial_state_changed', { detail: trialRecord }));
     } catch {}
@@ -516,10 +369,10 @@ export function useUserTier(): UserTierState {
 
   const resetTestAccount = useCallback(async (targetEmail = RESETTABLE_TEST_PROFILE_EMAIL) => {
     const startedAtMs = Date.now();
-    const trialEndMs = startedAtMs + 14 * 24 * 60 * 60 * 1000;
+    const trialEndMsVal = startedAtMs + 14 * 24 * 60 * 60 * 1000;
     const freshTrial = {
       startedAtMs,
-      trialEndMs,
+      trialEndMs: trialEndMsVal,
       hasSelectedPlan: true,
       tier: 'pro' as const,
       status: 'trialing' as const,
@@ -536,27 +389,6 @@ export function useUserTier(): UserTierState {
     } catch {}
 
     resetAthleteTrial(normEmail, 14);
-
-    try {
-      if (auth.currentUser) {
-        if (auth.currentUser.email?.toLowerCase() === normEmail) {
-          await saveTrialActivationToFirestore(auth.currentUser.uid, freshTrial);
-        } else if (isMasterExemptAccount(auth.currentUser.email || '')) {
-          const q = query(collection(db, 'athletes'), where('email', '==', normEmail));
-          const snap = await getDocs(q);
-          for (const docSnap of snap.docs) {
-            await setDoc(doc(db, 'athletes', docSnap.id), {
-              trialActivation: freshTrial,
-              trialState: freshTrial,
-              updatedAt: new Date().toISOString(),
-            }, { merge: true });
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('[useUserTier] Error resetting test account in Firestore:', err);
-    }
-
     await evaluateClaims(auth.currentUser, true);
   }, [evaluateClaims]);
 
@@ -575,11 +407,6 @@ export function useUserTier(): UserTierState {
   const trialMinutesRemaining = Math.ceil(msRemaining / (1000 * 60));
   const isTrialExpiringSoon = isTrialActive && trialDaysRemaining <= 3;
 
-  // Access validation:
-  // 1. Coach Aryan Risner (risneraryan@gmail.com) -> Always true
-  // 2. Active paying subscriber -> Always true
-  // 3. User with active unexpired trial -> True
-  // 4. Otherwise (expired or plan not selected) -> FALSE (Locked)
   const isProTier = tier === 'pro' || tier === 'enterprise';
   const hasActiveAccess = isExempt || isSubscriber || isTrialActive;
 

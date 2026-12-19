@@ -24,7 +24,6 @@ import {
   clearHybridStrengthLogs
 } from '../utils/storage';
 import { useFirebase } from '../context/FirebaseContext';
-import { saveAthleteToFirestore } from '../utils/firebaseSync';
 
 interface AthleteLoginModalProps {
   isOpen: boolean;
@@ -132,11 +131,6 @@ export const AthleteLoginModal: React.FC<AthleteLoginModalProps> = ({
     setCurrentAthleteState(updated);
     updateAthleteProfile(updated.id, updated);
     onAthleteChanged(updated);
-    if (user) {
-      saveAthleteToFirestore(updated, user.uid).catch((err) => {
-        console.warn('[Firebase] Save athlete note:', err);
-      });
-    }
   };
 
   const handleRegister = (e: React.FormEvent) => {
@@ -213,7 +207,6 @@ export const AthleteLoginModal: React.FC<AthleteLoginModalProps> = ({
         setAthletes(getSelectableAthletes());
         setCurrentAthleteState(athlete);
         onAthleteChanged(athlete);
-        saveAthleteToFirestore(athlete, signedInUser.uid).catch(() => {});
         setShowCloudAuth(false);
         setCloudPassword('');
       }
@@ -245,7 +238,6 @@ export const AthleteLoginModal: React.FC<AthleteLoginModalProps> = ({
         setAthletes(getSelectableAthletes());
         setCurrentAthleteState(athlete);
         onAthleteChanged(athlete);
-        saveAthleteToFirestore(athlete, signedUpUser.uid).catch(() => {});
         setShowCloudAuth(false);
         setCloudPassword('');
       }
@@ -415,7 +407,7 @@ export const AthleteLoginModal: React.FC<AthleteLoginModalProps> = ({
                   </div>
                   <p className="text-[11px] text-slate-400 mt-0.5">
                     {user ? (
-                      <span>Signed in as <strong className="text-slate-200">{user.email}</strong>. Workouts &amp; biometrics auto-persist to Firestore.</span>
+                      <span>Signed in as <strong className="text-slate-200">{user.email}</strong>. Workouts &amp; biometrics save automatically on this device.</span>
                     ) : (
                       <span>Sign in with Email &amp; Password to backup and sync your workout logs across devices in real-time.</span>
                     )}

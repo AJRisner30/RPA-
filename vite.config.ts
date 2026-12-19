@@ -13,12 +13,12 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         manifestFilename: 'manifest.json',
         includeAssets: [
-          'favicon.svg',
-          'patrol-ready-logo.svg',
+          'favicon.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'app-store-icon-1024x1024.png',
           'manifest.json',
           'manifest.webmanifest',
           'sw.js',
@@ -60,6 +60,12 @@ export default defineConfig(() => {
               type: 'image/png',
               purpose: 'maskable',
             },
+            {
+              src: '/app-store-icon-1024x1024.png',
+              sizes: '1024x1024',
+              type: 'image/png',
+              purpose: 'any',
+            },
           ],
           shortcuts: [
             {
@@ -86,7 +92,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
           runtimeCaching: [
             {

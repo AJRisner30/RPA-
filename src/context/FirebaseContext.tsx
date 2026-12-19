@@ -9,8 +9,7 @@ import {
   updateProfile,
   linkWithCredential,
   EmailAuthProvider,
-  signOut, 
-  testFirestoreConnection 
+  signOut
 } from '../firebase';
 
 export interface AuthErrorInfo {
@@ -90,15 +89,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
-  const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
+  const [isCloudConnected, setIsCloudConnected] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [authError, setAuthError] = useState<AuthErrorInfo | null>(null);
 
   useEffect(() => {
-    // 1. Check Firestore database connection test on initial boot
-    testFirestoreConnection().then((connected) => {
-      setIsCloudConnected(connected);
-    });
-
     const handleOnline = () => setIsCloudConnected(true);
     const handleOffline = () => setIsCloudConnected(false);
     window.addEventListener('online', handleOnline);

@@ -65,13 +65,12 @@ import {
   subscribeToUserCustomPrograms,
   subscribeToCoachWorkoutLogs,
   subscribeToCoachPublishedPrograms,
-  cleanUpLegacyMockCoachLogs,
-  saveWorkoutLogToFirestore,
-  saveAthleteToFirestore,
-  saveCustomProgramToFirestore,
-  saveCoachProgramToFirestore,
-  deleteCoachProgramFromFirestore
-} from './utils/firebaseSync';
+  saveUserWorkoutLog,
+  saveUserAthlete,
+  saveUserCustomProgram,
+  saveCoachProgram,
+  deleteCoachProgram
+} from './utils/localDataSync';
 
 export default function App() {
   const { user, loading } = useFirebase();
@@ -136,7 +135,7 @@ export default function App() {
 
   const handleSaveCoachProgram = async (program: WorkoutProgram) => {
     if (!isMasterExempt || !user) return;
-    await saveCoachProgramToFirestore(program);
+    await saveCoachProgram(program);
     setCoachPublishedPrograms((prev) => {
       const idx = prev.findIndex((p) => p.id === program.id);
       if (idx >= 0) {
@@ -152,7 +151,7 @@ export default function App() {
 
   const handleDeleteCoachProgram = async (programId: string) => {
     if (!isMasterExempt) return;
-    await deleteCoachProgramFromFirestore(programId);
+    await deleteCoachProgram(programId);
     setCoachPublishedPrograms((prev) => prev.filter((p) => p.id !== programId));
   };
 
@@ -307,7 +306,7 @@ export default function App() {
     handleUrlParams();
   }, [activateSubscription]);
 
-  // Real-time Firestore sync when authenticated
+  // Local data sync when authenticated
   useEffect(() => {
     if (!user) {
       setIsAthleteCloudLoaded(false);
@@ -315,36 +314,24 @@ export default function App() {
       return;
     }
 
-    // Fallback timer so daily readiness check still runs even if offline or slow network
     const fallbackTimer = setTimeout(() => {
       setIsAthleteCloudLoaded(true);
-    }, 600);
+    }, 300);
 
-    // 1. Subscribe to workout logs in Firestore
-    const unsubscribeLogs = subscribeToUserWorkoutLogs(user.uid, (cloudLogs) => {
-      if (cloudLogs.length > 0) {
-        setLogs(cloudLogs);
-        try {
-          localStorage.setItem('rpa_workout_logs_v1', JSON.stringify(cloudLogs));
-        } catch {}
-      } else {
-        // First-time sync: backfill existing local logs to the user's cloud account
-        const localLogs = getStoredWorkoutLogs();
-        if (localLogs.length > 0) {
-          localLogs.forEach((l) => {
-            saveWorkoutLogToFirestore(l, user.uid, user.email || undefined).catch(() => {});
-          });
-        }
+    // 1. Subscribe to workout logs
+    const unsubscribeLogs = subscribeToUserWorkoutLogs(user.uid, (storedLogs) => {
+      if (storedLogs.length > 0) {
+        setLogs(storedLogs);
       }
     });
 
-    // 2. Subscribe to athlete profile in Firestore
-    const unsubscribeAthlete = subscribeToUserAthlete(user.uid, (cloudAthlete) => {
-      if (cloudAthlete) {
-        setCurrentAthlete(cloudAthlete);
-        updateAthleteProfile(cloudAthlete.id, cloudAthlete);
-        if (cloudAthlete.trialActivation || cloudAthlete.trialState) {
-          const t = cloudAthlete.trialActivation || cloudAthlete.trialState;
+    // 2. Subscribe to athlete profile
+    const unsubscribeAthlete = subscribeToUserAthlete(user.uid, (storedAthlete) => {
+      if (storedAthlete) {
+        setCurrentAthlete(storedAthlete);
+        updateAthleteProfile(storedAthlete.id, storedAthlete);
+        if (storedAthlete.trialActivation || storedAthlete.trialState) {
+          const t = storedAthlete.trialActivation || storedAthlete.trialState;
           try {
             if (user.email) {
               localStorage.setItem(`rpa_trial_v2_${user.email.toLowerCase()}`, JSON.stringify(t));
@@ -376,9 +363,7 @@ export default function App() {
         newAthlete.trialActivation = initialTrial;
         newAthlete.trialState = initialTrial;
         setCurrentAthlete(newAthlete);
-        saveAthleteToFirestore(newAthlete, user.uid).catch((err) => {
-          console.warn('[Firebase] Initial athlete save note:', err);
-        });
+        saveUserAthlete(newAthlete, user.uid).catch(() => {});
         setIsAthleteCloudLoaded(true);
       }
     });
@@ -389,16 +374,14 @@ export default function App() {
     });
 
     // 4. Subscribe to user custom AI programs
-    const unsubscribeCustomProgs = subscribeToUserCustomPrograms(user.uid, (cloudProgs) => {
-      if (cloudProgs && cloudProgs.length > 0) {
-        // Prioritize structured multi-week AI programs over single-day sessions
-        const multiWeekProgs = cloudProgs.filter((p) => p.schedule && p.schedule.length > 1 && !p.id.startsWith('ai-single-'));
-        const programToActivate = multiWeekProgs[0] || cloudProgs[0];
+    const unsubscribeCustomProgs = subscribeToUserCustomPrograms(user.uid, (storedProgs) => {
+      if (storedProgs && storedProgs.length > 0) {
+        const multiWeekProgs = storedProgs.filter((p) => p.schedule && p.schedule.length > 1 && !p.id.startsWith('ai-single-'));
+        const programToActivate = multiWeekProgs[0] || storedProgs[0];
 
         setActiveCustomAIProgram((prev) => {
-          // If we already have an active multi-week plan, preserve it!
           if (prev && prev.schedule && prev.schedule.length > 1) {
-            const updatedMatching = cloudProgs.find((p) => p.id === prev.id);
+            const updatedMatching = storedProgs.find((p) => p.id === prev.id);
             return updatedMatching || prev;
           }
           if (!prev && programToActivate) {
@@ -413,11 +396,6 @@ export default function App() {
     // 5. Subscribe to Coach AJ's published custom programs & single workouts
     const unsubscribeCoachProgs = subscribeToCoachPublishedPrograms(isMasterExempt, (incoming) => {
       setCoachPublishedPrograms(incoming);
-    });
-
-    // 6. Clean up any legacy fictitious mock coach logs from Firestore
-    cleanUpLegacyMockCoachLogs().catch((err) => {
-      console.warn('[Firebase] Legacy coach logs cleanup note:', err);
     });
 
     return () => {
@@ -464,9 +442,7 @@ export default function App() {
     updateAthleteProfile(updatedAthlete.id, updatedAthlete);
     setIsDailyReadinessOpen(false);
     if (user) {
-      saveAthleteToFirestore(updatedAthlete, user.uid).catch((err) => {
-        console.warn('[Firebase] Daily readiness sync note:', err);
-      });
+      saveUserAthlete(updatedAthlete, user.uid).catch(() => {});
     }
   };
 
@@ -538,9 +514,7 @@ export default function App() {
     setActiveTab('logs');
 
     if (user) {
-      saveWorkoutLogToFirestore(stampedLog, user.uid, user.email).catch((err) => {
-        console.warn('[Firebase] Background log sync note:', err);
-      });
+      saveUserWorkoutLog(stampedLog, user.uid, user.email || undefined).catch(() => {});
     }
   };
 
@@ -566,9 +540,7 @@ export default function App() {
     }
 
     if (user) {
-      saveAthleteToFirestore(updatedAthlete, user.uid).catch((err) => {
-        console.warn('[Firebase] Background athlete save note:', err);
-      });
+      saveUserAthlete(updatedAthlete, user.uid).catch(() => {});
     }
   };
 
@@ -595,7 +567,7 @@ export default function App() {
     await startFreeTrial(14);
     if (user) {
       const athlete = getCurrentAthlete();
-      await saveAthleteToFirestore(athlete, user.uid);
+      await saveUserAthlete(athlete, user.uid);
     }
     // Automatically trigger guided tour on free trial activation
     setIsGuidedTourOpen(true);
@@ -1119,9 +1091,7 @@ export default function App() {
           saveActiveProgramKey('custom_ai');
           setActiveTab('workouts');
           if (user) {
-            saveCustomProgramToFirestore(program, user.uid).catch((err) => {
-              console.warn('[Firebase] Auto-save custom AI program note:', err);
-            });
+            saveUserCustomProgram(program, user.uid).catch(() => {});
           }
         }}
         onStartWorkout={(program) => {
@@ -1131,16 +1101,14 @@ export default function App() {
           saveActiveProgramKey('custom_ai');
           setActiveTab('workouts');
           if (user) {
-            saveCustomProgramToFirestore(program, user.uid).catch((err) => {
-              console.warn('[Firebase] Auto-save custom AI program note:', err);
-            });
+            saveUserCustomProgram(program, user.uid).catch(() => {});
           }
           handleStartWorkout(program);
         }}
         onSaveToCloud={async (program) => {
           saveActiveCustomAIProgram(program);
           if (user) {
-            await saveCustomProgramToFirestore(program, user.uid);
+            await saveUserCustomProgram(program, user.uid);
           }
         }}
         currentAthlete={currentAthlete}
@@ -1175,7 +1143,7 @@ export default function App() {
         }}
         onSaveToCloud={async (program) => {
           if (user) {
-            await saveCustomProgramToFirestore(program, user.uid);
+            await saveUserCustomProgram(program, user.uid);
           }
         }}
         currentAthlete={currentAthlete}

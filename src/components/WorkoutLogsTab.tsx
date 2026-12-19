@@ -20,7 +20,6 @@ import { useRestTimer } from '../hooks/useRestTimer';
 import { TEMPLATE_EXERCISES, HybridStrengthLogItem, getDefaultRestPeriod } from '../data/protocolData';
 import { getCurrentAthlete, getAthletes, AthleteProfile, isCoachSession } from '../utils/athleteAuth';
 import { useFirebase } from '../context/FirebaseContext';
-import { saveWorkoutLogToFirestore, deleteWorkoutLogFromFirestore } from '../utils/firebaseSync';
 import { COACH_AJ_EMAIL, COACH_AJ_NAME } from '../data/coachLogsData';
 
 interface WorkoutLogsTabProps {
@@ -205,12 +204,6 @@ export const WorkoutLogsTab: React.FC<WorkoutLogsTabProps> = ({
     const updatedSessionLogs = saveWorkoutLog(newSessionLog);
     onUpdateLogs(updatedSessionLogs);
 
-    if (user) {
-      saveWorkoutLogToFirestore(newSessionLog, user.uid, user.email || undefined).catch((err) => {
-        console.warn('[Firebase] Lift set Firestore sync note:', err);
-      });
-    }
-
     setWeight('');
     setReps('');
   };
@@ -329,11 +322,6 @@ export const WorkoutLogsTab: React.FC<WorkoutLogsTabProps> = ({
     if (window.confirm('Delete this workout log entry?')) {
       const updated = deleteWorkoutLog(logId);
       onUpdateLogs(updated);
-      if (user) {
-        deleteWorkoutLogFromFirestore(logId).catch((err) => {
-          console.warn('[Firebase] Delete Firestore log note:', err);
-        });
-      }
     }
   };
 
