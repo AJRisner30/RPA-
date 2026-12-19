@@ -3,7 +3,7 @@ import path from 'path';
 import { Resvg } from '@resvg/resvg-js';
 
 const SOURCE_LOGO_PATH = path.resolve(
-  'public/assets/aistudio/Gemini_Generated_Image_cc4d6aa13841777c_9bb6981d.png'
+  'public/assets/aistudio/Gemini_Generated_Image_414c4baf712583ec_196f965b.png'
 );
 
 function createIconSvg(logoDataUri, { canvasSize = 512, paddingPct = 0.08, transparentBg = false } = {}) {
@@ -39,7 +39,7 @@ async function main() {
     throw new Error(`Source logo not found at ${SOURCE_LOGO_PATH}`);
   }
 
-  console.log('Building high-resolution PWA and App Store icons from Tactical Standard logo...');
+  console.log('Building high-resolution PWA and App Store icons from Patrol Ready Performance logo...');
 
   const logoBase64 = fs.readFileSync(SOURCE_LOGO_PATH).toString('base64');
   const logoDataUri = `data:image/png;base64,${logoBase64}`;
